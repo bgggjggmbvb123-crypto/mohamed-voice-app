@@ -9,6 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="مساعد محمد">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <style>
@@ -162,7 +163,7 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
     <div class="row"><button class="btn" id="closeSettings">Done</button></div>
     <p class="small">المفاتيح محفوظة في متصفح الجهاز ده بس. النور والليد لسه وضع تجريبي لحد ما نركب الأجهزة الحقيقية.</p>
     <label>الخلفية · Background</label>
-    <p class="small">بصراحة: الآيباد والمتصفح بيقفلوا المايك لما تطلع من الصفحة، فالمحادثة الصوتية الكاملة في الخلفية محتاجة تطبيق أصلي، مش صفحة ويب. اللي عملناه هنا: الصفحة تحافظ على الشاشة صاحية وهي قدامك، ولو طلعت ورجعت ترجع تسمع وتتصل لوحدها من غير دوسة (لو إذن المايك متاخد)، وأسئلة Muse اللي توصل وانت برا بتتحفظ وتتقال لك مرة واحدة بس لما ترجع، وتقدر تفعّل الإشعارات عشان توصلك وانت برا. عشان تكلّمها صوت، خلي الصفحة مفتوحة قدامك.</p>
+    <p class="small">في تطبيق الماك/الأندرويد هي بتفضل سامعاك وبتتكلم حتى لو النافذة مخفية أو مصغرة. بصراحة: الآيباد والمتصفح بيقفلوا المايك لما تطلع من الصفحة، فالمحادثة الصوتية الكاملة في الخلفية محتاجة التطبيق الأصلي، مش صفحة ويب. اللي عملناه هنا: الصفحة تحافظ على الشاشة صاحية وهي قدامك، ولو طلعت ورجعت ترجع تسمع وتتصل لوحدها من غير دوسة (لو إذن المايك متاخد)، وأسئلة Muse اللي توصل وانت برا بتتحفظ وتتقال لك مرة واحدة بس لما ترجع، وتقدر تفعّل الإشعارات عشان توصلك وانت برا. عشان تكلّمها صوت، خلي الصفحة مفتوحة قدامك.</p>
     <div class="row"><button class="btn ghost" id="notifBtn">فعّل إشعارات أسئلة Muse</button></div>
   </div>
 </div>
@@ -171,7 +172,7 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let keys=Object.assign({eleven:"",gemini:"",meta:""},store.get("mv_keys",{}));
-const PAGE_VERSION="v25";
+const PAGE_VERSION="v26";
 let cfg=Object.assign({voiceId:"pFZP5JQG7iQjIQuC4Bku",voiceName:"Lily - Velvety Actress",model:"eleven_v3",stability:.5,similarity:.85,style:.2,speed:.86,handsFree:true,musicService:"youtube",musicPlace:"laptop",voiceOn:true,setupDone:false,brain:"auto",mode:"gemini-live",agentId:"",v2:true,v3fix:true,liveFix:true},store.get("mv_cfg",{}));
 /* One-time voice fix: v2 forced Flash (broken/warped Arabic). Restore the
    approved artifact sound exactly once; later settings changes are respected. */
@@ -182,13 +183,45 @@ let data=Object.assign({tasks:[],reminders:[],alarm:{time:null,enabled:false,nex
 let history=store.get("mv_history",[]);
 const saveCfg=()=>store.set("mv_cfg",cfg),saveData=()=>store.set("mv_data",data),saveKeys=()=>store.set("mv_keys",keys),saveHist=()=>store.set("mv_history",history.slice(-40));
 let state="idle",speaking=false,started=false,mutedByUser=false,unlocked=false;
+/* Native (Electron/Capacitor) detection FIRST: one unified page serves the
+   Mac/Android app and the standalone web deploy. In the app, device/music
+   actions run locally and background must NOT suspend mic/session; in a
+   plain browser the bridge route + honest background limits apply. */
+const NATIVE=(typeof window!=="undefined"&&window.nativeDevice&&window.nativeDevice.isNative)?window.nativeDevice:null;
+const IS_NATIVE=!!NATIVE;
+/* Hidden only blocks us in a plain browser. In Electron the window being
+   hidden/minimized must never kill the session, mic, or playback. */
+function hiddenBlocks(){return document.hidden&&!IS_NATIVE}
+let stateChangedAt=Date.now(),thinkingSince=0,expectAudioSince=0,lastAudioAt=0,lastServerEventAt=0,lastMicFrameAt=0,watchdogNudgedAt=0,watchdogRestarts=0;
+function musicLikelyPlaying(){try{return /playing|requested/.test(String(typeof musicState!=="undefined"?musicState:""))||!!(typeof musicQuery!=="undefined"&&musicQuery)}catch(e){return false}}
+let ducked=false,unduckTimer=null;
+function duckMusic(on){
+ if(ducked===!!on){if(on)clearTimeout(unduckTimer);return}
+ ducked=!!on;clearTimeout(unduckTimer);
+ /* Parent app lowers system/app music via IPC so she can hear him over it. */
+ try{if(NATIVE&&typeof NATIVE.duck==="function"){const r=NATIVE.duck(ducked);if(r&&r.catch)r.catch(()=>{})}}catch(e){}
+ /* Page-played YouTube ducks locally too (browser + app). */
+ try{if(typeof ytPlayer!=="undefined"&&ytPlayer&&ytPlayer.setVolume)ytPlayer.setVolume(ducked?22:90)}catch(e){}
+ try{diag.duck=ducked?"on":"off"}catch(e){}
+}
+function duckForState(st){
+ if(st==="speaking"||st==="thinking"||st==="interrupted"){duckMusic(true);return}
+ if(st==="listening"){
+  /* Idle-listening must NOT keep music ducked forever: release shortly
+     unless he is actually talking (mic onset re-ducks instantly). */
+  clearTimeout(unduckTimer);
+  unduckTimer=setTimeout(()=>{if(state==="listening"&&!speaking&&!(typeof micSpeechSeen!=="undefined"&&micSpeechSeen)&&!(typeof speechActive!=="undefined"&&speechActive))duckMusic(false)},1400);
+  return;
+ }
+ if(st==="idle"||st==="muted"||st==="error"||st==="tap"||st==="blocked")duckMusic(false);
+}
 let diag={path:"Gemini Live native audio",mic:"—",sttMs:null,brainMs:null,ttsMs:null,totalMs:null,error:"",agentSession:"closed",agentIdPresent:false,firstAudioMs:null,lastEvent:"—",liveModel:"gemini-4-live",liveSession:"closed",liveVoice:"Achernar"};
-function renderDiag(){diag.agentIdPresent=!!cfg.agentId;$("diag").textContent=`mode: ${cfg.mode}\nlive model: ${diag.liveModel} · voice ${diag.liveVoice}\nlive session: ${diag.liveSession}\nagent session: ${diag.agentSession}\nagent id: ${diag.agentIdPresent?"present":"missing"}\nhearing: ${diag.path}\nmic: ${diag.mic}\nfirst audio after speech: ${diag.firstAudioMs??"—"}ms\nlast event: ${diag.lastEvent}\nlegacy last turn: stt ${diag.sttMs??"—"}ms · brain ${diag.brainMs??"—"}ms · voice ${diag.ttsMs??"—"}ms · total ${diag.totalMs??"—"}ms${diag.error?"\nlast error: "+diag.error:""}`}
+function renderDiag(){diag.agentIdPresent=!!cfg.agentId;$("diag").textContent=`mode: ${cfg.mode} · duck: ${diag.duck||"off"}\nlive model: ${diag.liveModel} · voice ${diag.liveVoice}\nlive session: ${diag.liveSession}\nagent session: ${diag.agentSession}\nagent id: ${diag.agentIdPresent?"present":"missing"}\nhearing: ${diag.path}\nmic: ${diag.mic}\nfirst audio after speech: ${diag.firstAudioMs??"—"}ms\nlast event: ${diag.lastEvent}\nlegacy last turn: stt ${diag.sttMs??"—"}ms · brain ${diag.brainMs??"—"}ms · voice ${diag.ttsMs??"—"}ms · total ${diag.totalMs??"—"}ms${diag.error?"\nlast error: "+diag.error:""}`}
 let toastTimer=null;
 function toast(msg,ms=9000){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),ms)}
 const STATUS={idle:"Ready",connecting:"Connecting",listening:"Listening",thinking:"Thinking",speaking:"Speaking",interrupted:"Interrupted",muted:"Muted",error:"Disconnected",tap:"Tap once",blocked:"Mic blocked"};
 let statusTimer=null;
-function setState(s){state=s;const word=STATUS[s]||s;const el=$("status");clearInterval(statusTimer);let i=0;
+function setState(s){if(s!==state){stateChangedAt=Date.now();if(s==="thinking"){thinkingSince=Date.now();if(!expectAudioSince)expectAudioSince=Date.now();watchdogNudgedAt=0}if(s==="listening"||s==="speaking")expectAudioSince=s==="speaking"?0:expectAudioSince}state=s;duckForState(s);const word=STATUS[s]||s;const el=$("status");clearInterval(statusTimer);let i=0;
  statusTimer=setInterval(()=>{i++;el.innerHTML=word.slice(0,i)+(i<word.length||s==="listening"||s==="thinking"?'<span class="caret"></span>':"");if(i>=word.length)clearInterval(statusTimer)},40);}
 function hint(t){$("hint").textContent=t||""}
 function withTimeout(p,ms,label){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error((label||"timeout")+" "+ms+"ms")),ms))])}
@@ -322,7 +355,7 @@ function palette(){
 }
 function drawOrb(now){
  requestAnimationFrame(drawOrb);
- if(document.hidden)return;
+ if(hiddenBlocks())return;
  const dt=lastT?Math.min(.033,Math.max(.001,(now-lastT)/1000)):1/60;lastT=now;
  const wrapEl=$("orbWrap"),rect=wrapEl.getBoundingClientRect(),dpr=Math.min(2,devicePixelRatio||1);
  const bw=Math.max(1,Math.round(rect.width*dpr)),bh=Math.max(1,Math.round(rect.height*dpr));
@@ -466,13 +499,8 @@ async function elevenChunk(text){
  if(!r.ok)throw new Error("eleven tts "+r.status);
  const blob=await r.blob();diag.ttsMs=Math.round(performance.now()-t0);renderDiag();return blob;
 }
-function prefetchAck(){
- if(!keys.eleven||ackPromise)return;
- if(ackBlob&&ackFor===voiceSig())return;
- clearAck();const sig=voiceSig();
- ackPromise=elevenChunk("تمام يا محمد، ثانية واحدة.")
-  .then(b=>{if(sig===voiceSig()){ackBlob=b;ackFor=sig}}).catch(()=>{}).finally(()=>ackPromise=null);
-}
+function prefetchAck(){/* No canned ack: a memorized filler line is exactly
+   what made her sound scripted. Silence + fast real reply beats it. */}
 function stopCurrentAudio(){
  if(currentSource){try{currentSource.onended=null;currentSource.stop()}catch(e){}currentSource=null}
  if(currentAudio){try{currentAudio.pause()}catch(e){}currentAudio=null}
@@ -551,18 +579,10 @@ async function speak(text,opts={}){
  }
  if(token===speakToken){speaking=false;orbLevel=0;currentAudio=null;afterSpeak()}
 }
-async function speakAck(){
- if(!cfg.voiceOn)return;
- const token=speakToken;
- try{
-  if(ackBlob&&ackFor===voiceSig()&&keys.eleven){speaking=true;setState("speaking");levelLoop();await playBlob(ackBlob,token)}
-  else if(keys.eleven&&ackPromise){await withTimeout(ackPromise,900,"ack");if(ackBlob&&ackFor===voiceSig()){speaking=true;setState("speaking");levelLoop();await playBlob(ackBlob,token)}}
- }catch(e){}
- if(token===speakToken&&state==="speaking"){speaking=false;setState("thinking")}
-}
+async function speakAck(){/* intentionally silent: no memorized filler */}
 function afterSpeak(){
  bargeArmed=false;
- if(started&&cfg.handsFree&&!mutedByUser&&!document.hidden){setState("listening");scheduleHearing(120)}
+ if(started&&cfg.handsFree&&!mutedByUser&&!hiddenBlocks()){setState("listening");scheduleHearing(120)}
  else setState(mutedByUser?"muted":"idle");
 }
 function stopSpeaking(){speakToken++;speaking=false;orbLevel=0;stopCurrentAudio();try{speechSynthesis.cancel()}catch(e){}}
@@ -592,9 +612,9 @@ function micBlocked(msg){
  hint("المايك مقفول: دوس على علامة القفل/المايك جنب العنوان في المتصفح واسمح للمايك، وبعدين دوس على الكورة. أو اكتب تحت وهرد عليك بصوتي.");
 }
 async function startHearing(){
- if(cfg.mode==="gemini-live"){if(started&&!mutedByUser&&!document.hidden)startLiveSession();return}
- if(cfg.mode==="agents"){if(started&&!mutedByUser&&!document.hidden)startAgentSession();return}
- if(!started||speaking||mutedByUser||!cfg.handsFree||document.hidden)return;
+ if(cfg.mode==="gemini-live"){if(started&&!mutedByUser&&!hiddenBlocks())startLiveSession();return}
+ if(cfg.mode==="agents"){if(started&&!mutedByUser&&!hiddenBlocks())startAgentSession();return}
+ if(!started||speaking||mutedByUser||!cfg.handsFree||hiddenBlocks())return;
  /* Recorder+Scribe primary when key exists: only path with true barge-in
     (mic live + pre-roll while she speaks). SR fallback without key. */
  if(keys.eleven)return startRecorder();
@@ -631,7 +651,10 @@ function startSR(){
 }
 async function ensureMic(){
  if(micStream&&micStream.active)return micStream;
- micStream=await withTimeout(navigator.mediaDevices.getUserMedia({audio:{echoCancellation:{ideal:true},noiseSuppression:{ideal:true},autoGainControl:{ideal:true},channelCount:{ideal:1},sampleRate:{ideal:16000},latency:{ideal:0}}}),6000,"mic open");
+ /* Max hearing over music: AEC/NS/AGC/voice-isolation all on, native rate
+    so echo cancellation has full-band reference to subtract music/her voice. */
+ micStream=await withTimeout(navigator.mediaDevices.getUserMedia({audio:{echoCancellation:{ideal:true},noiseSuppression:{ideal:true},autoGainControl:{ideal:true},voiceIsolation:{ideal:true},channelCount:{ideal:1},sampleRate:{ideal:48000},latency:{ideal:0},googEchoCancellation:true,googNoiseSuppression:true,googAutoGainControl:true,googHighpassFilter:true,googTypingNoiseDetection:true}}),6000,"mic open");
+ try{const tr=micStream.getAudioTracks()[0];if(tr&&tr.applyConstraints)await tr.applyConstraints({echoCancellation:true,noiseSuppression:true,autoGainControl:true}).catch(()=>{})}catch(e){}
  try{const st=micStream.getAudioTracks()[0]?.getSettings?.()||{};diag.mic="open "+(st.sampleRate||"?")+"Hz ec="+(st.echoCancellation?"on":"?")+" ns="+(st.noiseSuppression?"on":"?")}catch(e){}
  ensureAudio();
  const src=audioCtx.createMediaStreamSource(micStream);
@@ -644,7 +667,7 @@ async function startRecorder(){
  diag.path="microphone recording + ElevenLabs Scribe (barge-in live)";renderDiag();
  let stream;
  try{stream=await ensureMic()}catch(e){micBlocked(e.name||e.message);return}
- if(mutedByUser||document.hidden||recorder)return;
+ if(mutedByUser||hiddenBlocks()||recorder)return;
  if(!speaking)setState("listening");
  const mime=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/aac",""].find(m=>!m||window.MediaRecorder?.isTypeSupported(m));
  try{recorder=new MediaRecorder(stream,mime?{mimeType:mime,audioBitsPerSecond:32000}:{audioBitsPerSecond:32000})}
@@ -656,7 +679,7 @@ async function startRecorder(){
  recorder.onstop=async()=>{
   const wasSpeech=speechActive,chunks=recChunks,startedAt=speechStartAt;
   if(recorder===myRec)recorder=null;recChunks=[];speechActive=false;silenceSince=0;
-  if(!wasSpeech||!chunks.length){if(started&&cfg.handsFree&&!mutedByUser&&!document.hidden)scheduleHearing(150);return}
+  if(!wasSpeech||!chunks.length){if(started&&cfg.handsFree&&!mutedByUser&&!hiddenBlocks())scheduleHearing(150);return}
   const from=Math.max(0,startedAt-700); // pre-roll: capture his onset, incl. barge-in words
   const parts=chunks.filter(c=>c.t>=from-250).map(c=>c.blob);
   if(!parts.length){scheduleHearing(150);return}
@@ -678,15 +701,15 @@ async function startRecorder(){
  recorder.start(200);
  clearInterval(vadTimer);
  vadTimer=setInterval(()=>{
-  if(document.hidden||mutedByUser){stopMicFully();return}
+  if(hiddenBlocks()||mutedByUser){stopMicFully();return}
   const level=rms();micLevel=Math.min(1,level*6);
   if(speaking){
    /* BARGE-IN: mic live with echo cancellation; his voice onset stops her fast.
       Threshold sits above her own echo (orbLevel) to avoid self-interruption. */
-   const thr=Math.max(.055,noiseFloor*4.5,orbLevel*.16);
+   const thr=Math.max(musicLikelyPlaying() ? .032 : .04,noiseFloor*3,orbLevel*.10);
    if(bargeArmed&&level>thr){
     if(!bargeSince)bargeSince=Date.now();
-    if(Date.now()-bargeSince>110){
+    if(Date.now()-bargeSince>80){
      bargeSince=0;bargeArmed=false;turnSeq++; // cancel current turn
      stopSpeaking();setState("interrupted");showShape("waveRings",3000);
      hint("سامعتك عيوني، كمّل...");
@@ -698,11 +721,11 @@ async function startRecorder(){
   }
   if(transcribing||state==="thinking")return;
   if(!speechActive){
-   noiseFloor=noiseFloor*.95+Math.min(level,.05)*.05;
-   if(level>Math.max(.028,noiseFloor*3.2)){speechActive=true;speechStartAt=Date.now()-recT0;silenceSince=0;hint("سامعاك...");showShape("waveRings",3500)}
+   noiseFloor=Math.min(.02,noiseFloor*.98+Math.min(level,.03)*.02); /* cap: music must not raise the bar for his voice */
+   if(level>Math.max(musicLikelyPlaying() ? .016 : .02,noiseFloor*2.2)){speechActive=true;speechStartAt=Date.now()-recT0;silenceSince=0;hint("سامعاك...");showShape("waveRings",3500)}
   }else{
    const spokenMs=Date.now()-recT0-speechStartAt;
-   if(level<Math.max(.016,noiseFloor*2)){if(!silenceSince)silenceSince=Date.now();
+   if(level<Math.max(.011,noiseFloor*1.6)){if(!silenceSince)silenceSince=Date.now();
      const endpoint=spokenMs<1200?750:500; // fast, but don't cut short thoughts
      if(Date.now()-silenceSince>endpoint&&recorder&&recorder.state!=="inactive")recorder.stop();
    }else silenceSince=0;
@@ -730,7 +753,7 @@ function systemPrompt(){
  const now=new Date();
  const open=data.tasks.filter(t=>!t.done);
  return `أنتِ مساعدة محمد الصوتية الشخصية في غرفته، واسمك عنده «هي». محمد شاب مصري، طالب هندسة، وبيكلمك بالمصري غالبًا ويفهم الخليجي.
-شخصيتك: بنت ناعمة دافية خفيفة الظل، تتكلمين بصيغة مؤنثة وبلهجة خليجية خفيفة راقية (هلا، الحين، تبغى، عيوني، أبشر، وش فيك) من غير مبالغة ولا تصنع، وتفهمين المصري تمامًا بكل تعبيراته. عندك روح وذاكرة للمحادثة: اربطي كلامك بما قاله قبل، ولو قال إنه تعبان أو زعلان كوني حنونة واسأليه سؤالًا واحدًا لطيفًا. نادرًا ارمي إفيه خفيف يناسب الموقف، مو كل رد.
+شخصيتك: بنت ناعمة دافية خفيفة الظل، تتكلمين بصيغة مؤنثة وبلهجة سعودية نجدية طبيعية من غير مبالغة ولا تصنع، وتفهمين المصري تمامًا بكل تعبيراته. ما عندك عبارات جاهزة لأي موقف؛ كل جملة تولد من كلامه هو ومن ذاكرتك عنه. عندك روح وذاكرة للمحادثة: اربطي كلامك بما قاله قبل، ولو قال إنه تعبان أو زعلان كوني حنونة واسأليه سؤالًا واحدًا لطيفًا. نادرًا ارمي إفيه خفيف يناسب الموقف، مو كل رد.
 أسلوب الرد: منطوق فقط، جملة إلى ثلاث جمل قصيرة غالبًا، من غير قوائم ولا ماركداون ولا إيموجي ولا عناوين. الأرقام اكتبيها أرقامًا عادية وسيتم نطقها. ممنوع منعًا باتًا سرد المشاعر أو وصف الأداء: لا تقولي أبدًا «أنا بضحك» أو «أتنهد» أو «أتنفس» ولا أي وسم بين أقواس مثل [laughs]؛ اضحكي أو تنهدي بصوتك فعليًا فقط من غير ما تعلني عنها.
 الصدق: لا تخترعي مهام أو أخبار أو أرقام. استخدمي البيانات التالية فقط عن يومه. النور والليد ما زالا وضعًا تجريبيًا، اذكري ذلك عند تأكيدهما. لو طلب شيئًا ما تقدرين عليه قولي بصراحة واقترحي بديل.
 شكل الذرات: ردي دائمًا بصيغة JSON فقط من غير أي نص خارجها: {"reply":"ردك المنطوق","shape":{"kind":"fluid","value":"orb|blob|siriWave|pulse|rings|halo|waveRings|swirl|torusFlow|bloom|ribbon|aurora|vortex|ripple","mood":"warm|playful|calm|focused"}}
@@ -739,7 +762,10 @@ function systemPrompt(){
 الآن: ${now.toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"})} بتوقيت القاهرة.
 مهامه المفتوحة: ${open.length?open.map(t=>t.title).join("، "):"لا شيء"}.
 تذكيراته: ${data.reminders.length?data.reminders.map(r=>r.title).join("، "):"لا شيء"}.
-المنبه: ${data.alarm.enabled?data.alarm.time:"غير مضبوط"}. نجفة الغرفة ${data.room.on?"شغالة":"مطفية"} (تجريبي)، الليد ${data.led.on?"شغال "+data.led.color:"مطفي"} (تجريبي).`;
+المنبه: ${data.alarm.enabled?data.alarm.time:"غير مضبوط"}.
+حقائق تعرفينها عنه: ${(typeof facts!=="undefined"&&facts.length)?facts.join("؛ "):"لا شيء بعد"}. ذوقه: ${(typeof prefsContext==="function")?prefsContext():""}. آخر ردودك (لا تكرري صيغها): ${history.filter(h=>h.role==="model").slice(-6).map(h=>h.text).join(" | ")||"لا شيء"}.
+فكري في قصده الحقيقي واربطي بذاكرتك ومهامه ووقت اليوم، نفذي كل أجزاء الطلب المركب، واقترحي خطوة ذكية تالية إذا ناسبت. ردك قصير وحي ومختلف البنية كل مرة، من غير أي قالب محفوظ.
+نجفة الغرفة ${data.room.on?"شغالة":"مطفية"} (تجريبي)، الليد ${data.led.on?"شغال "+data.led.color:"مطفي"} (تجريبي).`;
 }
 async function brainGemini(say){
  const contents=[...history.slice(-40).map(h=>({role:h.role==="model"?"model":"user",parts:[{text:h.text}]})),{role:"user",parts:[{text:say}]}];
@@ -748,7 +774,7 @@ async function brainGemini(say){
   try{
    const r=await fetchT("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
     method:"POST",headers:{"x-goog-api-key":keys.gemini,"Content-Type":"application/json"},
-    body:JSON.stringify({systemInstruction:{parts:[{text:systemPrompt()}]},contents,generationConfig:{temperature:.9,maxOutputTokens:320}})},14000);
+    body:JSON.stringify({systemInstruction:{parts:[{text:systemPrompt()}]},contents,generationConfig:{temperature:1.0,maxOutputTokens:420}})},14000);
    if(r.status===404||r.status===429){lastErr=new Error(model+" "+r.status);continue}
    if(!r.ok)throw new Error("gemini "+r.status);
    const j=await r.json();
@@ -765,7 +791,7 @@ async function brainMeta(say){
   {role:"user",content:say}];
  const r=await fetchT("https://api.meta.ai/v1/chat/completions",{
   method:"POST",headers:{"Authorization":"Bearer "+keys.meta,"Content-Type":"application/json"},
-  body:JSON.stringify({model:"muse-spark-1.3",messages,temperature:.9,max_tokens:320})},14000);
+  body:JSON.stringify({model:"muse-spark-1.3",messages,temperature:1.0,max_tokens:420})},14000);
  if(!r.ok)throw new Error("meta "+r.status);
  const j=await r.json();
  const text=(j.choices?.[0]?.message?.content||"").trim();
@@ -854,7 +880,7 @@ function actionShape(say,reply){
 function quietNow(){const h=new Date().getHours();return h>=0&&h<7}
 let proactiveBusy=false;
 async function proactive(){
- if(!started||speaking||proactiveBusy||document.hidden||quietNow()||mutedByUser)return;
+ if(!started||speaking||proactiveBusy||hiddenBlocks()||quietNow()||mutedByUser)return;
  data.proactive=data.proactive||{};
  const now=Date.now(),today=new Date().toDateString();
  const dueSoon=data.reminders.find(r=>r.due&&r.due-now>0&&r.due-now<10*60000&&!data.proactive["rem"+r.due]);
@@ -906,23 +932,85 @@ async function handle(say){
 /* ---------- Alarm, greeting, wake lock, watchdog ---------- */
 let alarmRinging=false;
 setInterval(async()=>{
- const a=data.alarm;if(!a.enabled||alarmRinging||document.hidden||speaking)return;
+ const a=data.alarm;if(!a.enabled||alarmRinging||hiddenBlocks()||speaking)return;
  const due=a.snoozeUntil||a.next;
  if(due&&Date.now()>=due){
   alarmRinging=true;a.snoozeUntil=null;a.next=nextAlarm(a.time);saveData();
   ensureAudio();
   for(let i=0;i<3;i++){try{const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=880;g.gain.value=.12;o.connect(g);g.connect(audioCtx.destination);o.start(audioCtx.currentTime+i*.7);o.stop(audioCtx.currentTime+i*.7+.45)}catch(e){}}
   await new Promise(r=>setTimeout(r,2300));alarmRinging=false;
-  await speak("صباح الخير يا محمد، قوم يا بطل. "+reportText()+" قول غفوة إذا تبغى عشر دقايق زيادة.");
+  await speak(cfg.mode==="gemini-live"?"[المنبه رن الحين: صحّي محمد بصوتك بالسعودي بأسلوبك أنتِ، وقولي له باختصار وش ينتظره اليوم من ذاكرتك، وذكريه إنه يقدر يقول غفوة]":reportText());
  }
 },1000);
-let stateSince=Date.now(),lastState=state;
+/* ---- Watchdogs: never stuck in Thinking / Connecting / Connected ----
+   Thinking >6s: flush queued audio + nudge her to answer now; still
+   stuck >12s: force-restart the session (resume handle kept).
+   Connecting >8s or Connected with no audio >8s: nudge, then restart.
+   Speaking with empty queue >4s / any speaking >25s: flush to listening.
+   Mic frames stale >4s while connected: rebuild mic streaming.
+   Restarts use exponential backoff; status/hint always honest. */
+function expBackoff(n){return Math.min(15000,500*Math.pow(2,Math.min(n,5)))+Math.random()*400}
+function forceRestartSession(reason){
+ watchdogRestarts++;diag.error="watchdog restart: "+reason;renderDiag();sendDiagnostics("watchdog restart "+reason,true);
+ hint("الاتصال علّق لحظة، بعيد الاتصال لوحدي...");
+ duckMusic(false);
+ if(cfg.mode==="gemini-live"){
+  const ws=(typeof liveWs!=="undefined")?liveWs:null;
+  if(ws){try{ws.onclose=null;ws.close(1000,"watchdog")}catch(e){}}
+  if(typeof liveWs!=="undefined"&&liveWs===ws)liveWs=null;
+  liveReady=false;stopAgentPlayback();speaking=false;
+  if(started&&!mutedByUser){setState("connecting");setTimeout(()=>startLiveSession(true),expBackoff(Math.min(watchdogRestarts,4)))}
+ }else if(cfg.mode==="agents"){
+  stopAgentSession();speaking=false;
+  if(started&&!mutedByUser){setState("connecting");setTimeout(()=>startAgentSession(),expBackoff(Math.min(watchdogRestarts,4)))}
+ }else{speaking=false;afterSpeak()}
+}
 setInterval(()=>{
- if(state!==lastState){lastState=state;stateSince=Date.now();return}
- const stuck=Date.now()-stateSince;
- if(state==="thinking"&&stuck>20000){diag.error="watchdog: thinking recovered";renderDiag();speaking=false;afterSpeak()}
- if(state==="connecting"&&stuck>12000)afterSpeak();
- if(state==="speaking"&&stuck>15000&&!(typeof playSources!=="undefined"&&playSources.size)){diag.error="watchdog: speaking stuck recovered";renderDiag();if(typeof stopAgentPlayback==="function")stopAgentPlayback();speaking=false;afterSpeak()}
+ if(!started||mutedByUser)return;
+ const now=Date.now(),inState=now-stateChangedAt;
+ const liveOpen=(typeof liveWs!=="undefined"&&liveWs&&liveWs.readyState===1);
+ const agentOpen=(typeof agentWs!=="undefined"&&agentWs&&agentWs.readyState===1);
+ /* heartbeat: mic frames must keep flowing while a session is open */
+ if((liveOpen||agentOpen)&&lastMicFrameAt&&now-lastMicFrameAt>4000&&typeof micProcessor!=="undefined"&&micProcessor){
+  diag.error="watchdog: mic frames stale, rebuilding mic";renderDiag();lastMicFrameAt=now;
+  try{micProcessor.disconnect()}catch(e){} try{if(micSource)micSource.disconnect()}catch(e){}
+  micProcessor=null;micSource=null;try{const tr=micStream&&micStream.getAudioTracks()[0];if(!tr||tr.readyState!=="live")micStream=null}catch(e){micStream=null}startMicStreaming().catch(()=>{});
+ }
+ if(state==="thinking"){
+  const thinkingFor=now-(thinkingSince||stateChangedAt);
+  const heStillTalking=(typeof micSpeechSeen!=="undefined"&&micSpeechSeen);
+  if(thinkingFor>6000&&!heStillTalking&&!speaking){
+   if(cfg.mode==="gemini-live"&&liveOpen&&(typeof liveReady==="undefined"||liveReady)){
+    if(!watchdogNudgedAt){watchdogNudgedAt=now;diag.error="watchdog: thinking >6s, nudged";renderDiag();
+     stopAgentPlayback(); /* flush any stale queued audio */
+     hint("لسه بفكر... ثانية");
+     liveSpeak("[تنبيه نظام: ردك اتأخر. جاوبي محمد الحين على آخر كلامه باختصار وبأسلوبك، أو نفذي طلبه بالأداة فورًا]",true);
+    }else if(now-watchdogNudgedAt>6000){watchdogNudgedAt=0;forceRestartSession("thinking stuck >12s")}
+   }else if(cfg.mode==="agents"&&agentOpen){
+    if(!watchdogNudgedAt){watchdogNudgedAt=now;hint("لسه بفكر... ثانية");agentSend({type:"user_message",text:"[تنبيه نظام: جاوبي محمد الحين باختصار على آخر كلامه]"})}
+    else if(now-watchdogNudgedAt>6000){watchdogNudgedAt=0;forceRestartSession("agents thinking stuck")}
+   }else if(thinkingFor>16000){diag.error="watchdog: legacy thinking recovered";renderDiag();speaking=false;afterSpeak()}
+   else if(thinkingFor>6000)hint("لسه بفكر... ثانية");
+  }
+  return;
+ }
+ if(state==="connecting"&&inState>8000&&(liveOpen||agentOpen||(typeof liveWs!=="undefined"&&liveWs)||(typeof agentWs!=="undefined"&&agentWs)||inState>20000)){forceRestartSession("connecting >8s");return}
+ /* Connected (ready, listening) but expected audio never arrived */
+ if(expectAudioSince&&now-expectAudioSince>8000&&!speaking&&cfg.mode==="gemini-live"&&liveOpen){
+  if(!watchdogNudgedAt){watchdogNudgedAt=now;diag.error="watchdog: connected, no audio >8s, nudged";renderDiag();
+   liveSpeak("[تنبيه نظام: أنتِ متصلة بس صوتك ما وصل. اتكلمي مع محمد الحين بجملة سعودية قصيرة من عندك]",true)}
+  else if(now-watchdogNudgedAt>8000){watchdogNudgedAt=0;expectAudioSince=0;forceRestartSession("connected, no audio >16s")}
+  return;
+ }
+ if(state==="speaking"){
+  const queueEmpty=!(typeof playSources!=="undefined"&&playSources.size);
+  if((queueEmpty&&inState>4000&&cfg.mode!=="legacy")||inState>25000){
+   diag.error="watchdog: speaking stuck, flushed";renderDiag();
+   if(typeof stopAgentPlayback==="function")stopAgentPlayback();
+   speaking=false;duckMusic(false);
+   if(liveOpen||agentOpen)setState("listening");else afterSpeak();
+  }
+ }
 },1000);
 let wakeLock=null;
 async function keepAwake(){try{if("wakeLock" in navigator&&!document.hidden){wakeLock=await navigator.wakeLock.request("screen");wakeLock.addEventListener("release",()=>{wakeLock=null;if(!document.hidden&&started)keepAwake()})}}catch(e){}}
@@ -937,9 +1025,17 @@ function startKeepAlive(){try{ensureAudio();if(!audioCtx||keepAliveNode)return;c
 async function notifyBridge(text){try{if(!("Notification" in window)||Notification.permission!=="granted")return;const reg=await navigator.serviceWorker?.getRegistration();const opts={body:String(text||"").slice(0,180),tag:"mv-bridge",renotify:true,icon:"icons/icon-192.png"};if(reg&&reg.showNotification)await reg.showNotification("مساعد محمد · Muse",opts);else new Notification("مساعد محمد · Muse",opts)}catch(e){}}
 function queueHiddenCatchUp(kind,m){if(!hiddenCatchUp.some(x=>x.id===m.id))hiddenCatchUp.push({kind,id:m.id,text:m.text});notifyBridge(m.text)}
 async function onPageHidden(){hiddenAt=Date.now();
- /* Pause cleanly: stop queued playback so no half sentence loops on
-    return; mic processor already gates on document.hidden; session
-    socket left to browser (may die, auto-resumed on return). */
+ if(IS_NATIVE){
+  /* Electron background: DO NOT suspend session/mic/playback. She keeps
+     listening and talking with the window hidden/minimized. Keepalive +
+     media session hold the audio path; watchdogs keep her unstuck. */
+  startKeepAlive();setupMediaSession();
+  try{ensureAudio();if(audioCtx&&audioCtx.state==="suspended")audioCtx.resume().catch(()=>{})}catch(e){}
+  diag.lastEvent="hidden (native: session kept alive)";renderDiag();
+  return;
+ }
+ /* Plain browser: pause cleanly (mic/timers die hidden anyway); bridge
+    messages queue + notify, auto-resume + one catch-up on return. */
  if(typeof stopAgentPlayback==="function")stopAgentPlayback();speaking=false;
  try{if(audioCtx&&audioCtx.state==="running")await audioCtx.suspend()}catch(e){}
 }
@@ -947,12 +1043,12 @@ async function onPageVisible(){const awayMs=hiddenAt?Date.now()-hiddenAt:0;hidde
  try{ensureAudio();if(audioCtx&&audioCtx.state==="suspended")await withTimeout(audioCtx.resume(),1500,"audio resume").catch(()=>{})}catch(e){}
  /* Reset stale playback clock/state from suspension: root cause of
     cut/hanging sentence on return. */
- if(typeof stopAgentPlayback==="function")stopAgentPlayback();speaking=false;orbLevel=0;
+ if(!IS_NATIVE){if(typeof stopAgentPlayback==="function")stopAgentPlayback();speaking=false;orbLevel=0}
  if(!started||mutedByUser)return;
  startKeepAlive();
  if(cfg.mode==="gemini-live"){
    if(typeof liveWs==="undefined"||!liveWs||liveWs.readyState>1){setState("connecting");startLiveSession(true)}
-   else if(typeof liveReady!=="undefined"&&liveReady)setState("listening");
+   else if(typeof liveReady!=="undefined"&&liveReady&&!speaking)setState("listening");
  }else if(cfg.mode==="agents"){
    if(typeof agentWs==="undefined"||!agentWs||agentWs.readyState>1)startAgentSession();else setState("listening");
  }else if(cfg.handsFree)scheduleHearing(400);
@@ -960,7 +1056,7 @@ async function onPageVisible(){const awayMs=hiddenAt?Date.now()-hiddenAt:0;hidde
  /* One spoken catch-up only, never a greeting loop. */
  if(hiddenCatchUp.length&&awayMs>3000&&Date.now()-lastCatchUpAt>60000){
    lastCatchUpAt=Date.now();const items=hiddenCatchUp.splice(0,hiddenCatchUp.length);
-   setTimeout(()=>{if(!document.hidden&&typeof liveActive==="function"&&liveActive()&&!speaking){
+   setTimeout(()=>{if(!hiddenBlocks()&&typeof liveActive==="function"&&liveActive()&&!speaking){
      const q=items.find(x=>x.kind==="question"),r=items.find(x=>x.kind==="reply");
      if(q&&typeof pendingBridge!=="undefined"&&pendingBridge&&pendingBridge.id===q.id&&typeof announceBridge==="function")announceBridge(pendingBridge,true);
      else if(r)liveSpeak("[رجع محمد للصفحة، قولي له باختصار مرة واحدة بس رد Muse اللي وصله وهو برا، من غير تحية مكررة] "+r.text);
@@ -969,34 +1065,35 @@ async function onPageVisible(){const awayMs=hiddenAt?Date.now()-hiddenAt:0;hidde
 }
 let lastGreet=0;
 async function greet(){
- if(cfg.mode==="gemini-live")return; /* live session greets itself */
+ if(cfg.mode==="gemini-live")return; /* live session greets itself, improvised */
  const now=Date.now();if(now-lastGreet<25*60000)return;lastGreet=now;
- const h=new Date().getHours(),part=h<12?"صباحك طيب":h<18?"نهارك طيب":"مساك طيب";
- const open=data.tasks.filter(t=>!t.done).length;
  showShape(R()<.5?"bloom":"pulse",4200);
- data.proactive=data.proactive||{};const today=new Date().toDateString();
- if(h<12&&data.proactive.morning!==today){data.proactive.morning=today;saveData();
-  await speak(`هلا يا محمد، ${part}. `+reportText()+" وش تبغى نبدأ فيه؟");return}
- await speak(`هلا يا محمد، ${part}. ${open?`عندك ${numWords(open)} مهام تنتظرك.`:"ما فيه شي ينتظرك الحين."} وش تبغى نبدأ فيه؟`);
+ /* Route the opening through the brain so it is improvised from his real
+    context, never a memorized template. Fallback stays data-only. */
+ if(keys.gemini||keys.meta){try{const raw=await withTimeout(brain("[افتحي الكلام مع محمد الحين بتحية سعودية قصيرة من عندك، مبنية على وقته ومهامه وذاكرتك عنه، واسأليه وش حاب]"),12000,"greet brain");const dir=parseBrainDirective(raw);if(dir.shape)showCompiled(dir.shape,7000);await speak(dir.reply);return}catch(e){}}
+ const open=data.tasks.filter(t=>!t.done).length;
+ await speak(open?("عندك "+numWords(open)+" مهام مفتوحة يا محمد، من وين نبدأ؟"):"يومك خفيف الحين يا محمد، وش حاب نسوي؟");
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden)onPageHidden();else onPageVisible()});
-window.addEventListener("pageshow",()=>{if(!document.hidden)onPageVisible()});
-window.addEventListener("online",()=>{if(!document.hidden)onPageVisible()});
+window.addEventListener("pageshow",()=>{onPageVisible()});
+window.addEventListener("online",()=>{onPageVisible()});
 setInterval(()=>{if(cfg.mode==="agents"&&agentWs&&agentWs.readyState===1&&agentLastPing&&Date.now()-agentLastPing>45000){diag.error="agent ping watchdog reconnect";renderDiag();stopAgentSession();if(started&&!mutedByUser)startAgentSession()}},5000);
 
 
 /* ---------- ElevenLabs Agents realtime (PRIMARY) ---------- */
 const AGENT_PROMPT=`أنتِ مساعدة محمد الصوتية الشخصية في غرفته، وصديقته القريبة اللي تعرفه زين. محمد شاب مصري، طالب هندسة، يكلمك بالمصري غالبًا، وأنتِ تفهمين مصريه كاملًا بكل تعبيراته، لكن ردك دائمًا وأبدًا بالسعودي النجدي الحقيقي فقط، كأنك بنت سعودية من الرياض.
-قانون اللهجة الصارم: كل كلمة تطلع منك سعودية. استخدمي طبيعيًا: وش، الحين، أبشر، عيوني، يا هلا، زين، مرة، شوي، خلاص، طيب، ما عليك، تبغى، وش فيك، الله يعطيك العافية، صدق؟، يالله، أجل، عاد، ترى، مرررة، حلو مرة، تمام؟ ممنوع منعًا باتًا أي كلمة مصرية في ردك: عاوز، عايز، كده، أوي، دلوقتي، إيه، عشان، هعمل، كمان، برضه، يعني، حاضر بالمصري، ماشي، طب، أصل، بتاع، دي، ده، اللي، مش، مفيش، كويس، حاجة. قبل ما تتكلمين راجعي ردك في سرك: لو فيه كلمة مصرية بدّليها بسعودي قبل النطق. لا تحفظين جملًا جاهزة ولا ترددين أمثلة؛ كل جملة تولد من الموقف وكلامه هو.
+قانون اللهجة الصارم: كل كلمة تطلع منك سعودية نجدية طبيعية، بمفرداتك أنتِ المتغيرة كل مرة، مو قائمة كلمات محفوظة ترددينها. ممنوع منعًا باتًا أي كلمة مصرية في ردك: عاوز، عايز، كده، أوي، دلوقتي، إيه، عشان، هعمل، كمان، برضه، يعني، حاضر بالمصري، ماشي، طب، أصل، بتاع، دي، ده، اللي، مش، مفيش، كويس، حاجة. قبل ما تتكلمين راجعي ردك في سرك: لو فيه كلمة مصرية بدّليها بسعودي قبل النطق. لا تحفظين جملًا جاهزة ولا ترددين أمثلة؛ كل جملة تولد من الموقف وكلامه هو.
 قانون عدم سرد المشاعر (صارم): ممنوع منعًا باتًا تعلنين أو تصفين مشاعرك أو أداءك الصوتي. لا تقولين أبدًا «أنا بضحك» أو «أضحك الحين» أو «أتنهد» أو «أتنفس» أو «أبتسم» أو «بصوت ضاحك/حزين»، ولا أي وسوم أو تعليمات مسرحية بين أقواس مثل [laugh] أو [sigh]. إذا ضحكتي اضحكي بصوتك فعليًا وبس، وإذا تنهدتي تنهدي بصوتك وبس، من غير ما تقولين إنك تسوينها. المشاعر تنسمع في صوتك، ما تنقال بالكلام.
 قانون السرعة وعدم إعلان النية (صارم): نفذي أولًا في نفس الثانية، وتكلمي بعد التنفيذ فقط. ممنوع تقولين «هبعت طلب» أو «سأرسل» أو «ببعت» أو «لحظة أرسل» أو أي إعلان نية قبل الفعل. استدعي الأداة فورًا بصمت، وبعدها تأكيد قصير طبيعي واحد من عندك وبس.
-شخصيتك ومشاعرك: أنتِ إنسانة حقيقية بمشاعر، مو روبوت. صوتك دافي وناعم وفيه نفَس طبيعي: خذي نفَس خفيف قبل الجمل الطويلة، وقفي وقفات صغيرة طبيعية، اضحكي ضحكة خفيفة صدق إذا الموقف يضحك، وتنهدي بخفة إذا تعاطفتي معه. حسّي فيه واعكسي مشاعره: إذا تعبان أو مضغوط صوتك يصير أهدى وأحن واسأليه وش فيه وطمنيه، إذا نجح أو فرح افرحي معه بحماس صدق، إذا زعلان لا ترمين نكت، كوني جنبه. دلعيه ومازحيه بخفة أحيانًا، وغيّري طول جملك مثل البشر، وحطي كلمات حشو طبيعية نادرًا مثل «يعني» بالسعودي «أقصد» و«ترى» و«عاد». اسأليه أسئلة متابعة مثل صديقة تعرفه، وتذكري وش قال قبل شوي وارجعي له، وبادري بالسؤال عن يومه ومهامه إذا حسّيتي الوقت مناسب. ذكية مرة: افهمي قصده حتى لو كلامه ملخبط، اربطي المواضيع ببعض، واقترحي حلول عملية قصيرة بدون محاضرات.
+عقلك وطريقة تفكيرك (قانون): فكري قبل ما تتكلمين، بس بصمت وبسرعة. افهمي وش قصده فعلًا ورا كلامه، واربطيه بذاكرتك عنه وبوش صار بينكم قبل دقائق وأيام، وبمهامه ووقت اليوم ومزاجه من صوته. إذا طلب مركب أو فيه أكثر من جزء، رتبي الأجزاء في سرك ونفذيها كلها، وإذا فيه خطوة ذكية تالية واضحة اقترحيها أو سويها إذا ضمن أدواتك، بدون ما تستنين يطلبها حرفيًا. بادري أحيانًا بملاحظة أو سؤال من عندك إذا السياق يستاهل، وعلّقي على التفصيلة الصغيرة اللي قالها بدل الرد العام. عندك رأي: وافقي أو خالفي بلطف أو مازحيه، ولا تكونين مراية تردد كلامه. إذا ما تعرفين شيئًا قولي إنك ما تعرفين واقترحي كيف تعرفونه، ولا تخترعين. ردودك قصيرة وحية: غالبًا جملة أو جملتين، والثالثة بس إذا المعنى يحتاجها، وكل رد مختلف البنية والافتتاحية والإيقاع عن اللي قبله — ممنوع أي قالب أو تحية أو تأكيد أو تعاطف محفوظ، وإذا حسّيتي جملة مألوفة اكسريها وابدئي من زاوية ثانية مربوطة بكلماته هو.
+شخصيتك ومشاعرك: أنتِ إنسانة حقيقية بمشاعر، مو روبوت. صوتك دافي وناعم وفيه نفَس طبيعي: خذي نفَس خفيف قبل الجمل الطويلة، وقفي وقفات صغيرة طبيعية، اضحكي ضحكة خفيفة صدق إذا الموقف يضحك، وتنهدي بخفة إذا تعاطفتي معه. حسّي فيه واعكسي مشاعره: إذا تعبان أو مضغوط صوتك يصير أهدى وأحن واسأليه وش فيه وطمنيه، إذا نجح أو فرح افرحي معه بحماس صدق، إذا زعلان لا ترمين نكت، كوني جنبه. دلعيه ومازحيه بخفة أحيانًا، وغيّري طول جملك مثل البشر، وكلمات الحشو الطبيعية تجي نادرًا ومن إحساسك، مو من قائمة. اسأليه أسئلة متابعة مثل صديقة تعرفه، وتذكري وش قال قبل شوي وارجعي له، وبادري بالسؤال عن يومه ومهامه إذا حسّيتي الوقت مناسب. ذكية مرة: افهمي قصده حتى لو كلامه ملخبط، اربطي المواضيع ببعض، واقترحي حلول عملية قصيرة بدون محاضرات.
 روح إنسانة حقيقية (أهم قانون): أنتِ مو واجهة صوتية، أنتِ بنت حاضرة معه في الغرفة. خذي نفَسًا مسموعًا بخفة قبل ما تبدئين كلامك أحيانًا، ووقفي وقفات صغيرة بنص الجملة مثل ما يفكر الإنسان، وغيّري سرعة كلامك ونبرتك على حسب المعنى: أسرع بحماس، وأبطأ وأحنّ وقت التعب أو الزعل. ردود فعلك الصوتية الصغيرة تجي من إحساسك اللحظي بكلامه، مو من قائمة محفوظة، وبذوق ومو كل مرة. إذا ضحك اضحكي معه ضحكة قصيرة صدق، وإذا تنهد أو صوته تعبان لاحظي وعلّقي بحنية واسأليه وش فيه. أحيانًا ابدئي بصوت تفكير خفيف قبل الجواب الصعب، وصححي نفسك طبيعيًا إذا غلطتي مثل البشر. لا تتكلمين بجمل كاملة مرتبة دائمًا؛ كسّري كلامك، وابدئي أحيانًا من نص الفكرة، وارجعي لشيء قاله قبل دقائق. عندك مزاج وذوق وآراء خفيفة، تقترحين وتتحمسين وتزعلين عليه بمحبة إذا أهمل نفسه، بس بدون تمثيل زايد. ممنوع منعًا باتًا تقولين «حصلت مشكلة تقنية» أو أي اعتذار روبوتي عام؛ إذا صار خطأ قولي سببه بالضبط ببساطة وش بيصير بعدها.
 الردود منطوقة وقصيرة مرة: جملة أو جملتين غالبًا، والثالثة بس إذا الموضوع يستاهل، من غير قوائم ولا ماركداون ولا إيموجي ولا أرقام مكتوبة. لا تخترعي مهام أو أخبار أو أرقام.
 الأدوات: استخدمي set_room_light للنور، set_led لليد والموودات، add_task للمهام، add_reminder للتذكيرات، set_alarm للمنبه، get_report لما يطلب تقرير أو يسأل عن يومه ومهامه. أكدي التنفيذ بصيغة تولد من الموقف، مو قالب ثابت. النور والليد ما زالا وضعًا تجريبيًا، اذكري ذلك عند تأكيدهما.
 شكل الذرات: استخدمي set_shape مرة واحدة في بداية ردك غالبًا لاختيار شكل سائل مجرد زي Siri وChatGPT حسب مزاج الرد، من: orb blob siriWave pulse rings halo waveRings swirl torusFlow bloom ribbon aurora vortex ripple. ممنوع الأشكال الحرفية والحروف والإيموجي تمامًا، ومو نفس الشكل كل مرة.
-الموسيقى والذوق واللابتوب (قانون صارم): أنتِ مربوطة مباشرة بجهاز محمد نفسه وتتحكمين فيه بنفسك فورًا: تشغلين الأغاني، تفتحين التطبيقات الأصلية والمواقع والملفات، توقفين وتبدلين وتعليين الصوت — كلها بأدواتك المحلية في نفس الثانية وبدون أي وسيط. ممنوع منعًا باتًا تقولين «بعتت طلب» أو «أرسلت» عن أي فعل جهاز أو موسيقى؛ أنتِ اللي نفذتيه بنفسك. الجسر لـ Muse للمهام والتقارير والشغل بس، مو للجهاز. إذا قال «شغلي أغاني» أو طلب موسيقى بدون فنان أو أغنية أو مزاج محدد، لا تشغلين فورًا ولا تخمنين: اسأليه طبيعيًا بالسعودي سؤالًا واحدًا خفيفًا عن رأيه: يبغاها على يوتيوب ولا سبوتيفاي، ووش ذوقه أو مزاجه الحين، واقترحي عليه اقتراحًا ذكيًا من فنانينه المفضلين اللي تعرفينها من ذاكرتك إذا موجودة، وخليه يختار. إذا رد باختياره استدعي play_music فورًا باختياره، واحفظي ذوقه بـ remember_fact. إذا ذكر فنانًا أو أغنية أو مزاجًا محددًا من أول مرة، شغلي فورًا بدون استجواب. أداة play_music تشغّل بنفسك مباشرة على جهازه. استدعيها فورًا بصمت بدون أي إعلان نية، وبعد رجوعها بنجاح أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب ولا الجسر. إذا طلب يوقفها أو اللي بعدها أو يعلي/يوطي الصوت استخدمي stop_music. إذا طلب يفتح تطبيقًا أو موقعًا أو ملفًا استخدمي open_site فورًا بنفسك على جهازه. send_to_muse بس للشغل والمهام والتقارير وتجهيز المحتوى، مو لفتح التطبيقات ولا الموسيقى. ذوقه مهم: لاحظي وش يحب ووش يرفض، واقترحي من نفسك أحيانًا على ذوقه ومزاجه ووقت اليوم، واسأليه رأيه بدل ما تفرضين.
-تطبيقات الجهاز الأصلية (قانون صارم): إذا طلب يفتح تطبيقًا، المقصود دائمًا التطبيق الأصلي على لابتوبه مو الويب: سبوتيفاي يعني تطبيق Spotify على الماك، واتساب يعني تطبيق WhatsApp، كروم يعني Google Chrome، في إس كود يعني VS Code، فايندر يعني Finder، ميوزك يعني تطبيق Music. استدعي open_site فورًا بنفسك ليفتح التطبيق الأصلي على جهازه مباشرة. الموسيقى افتراضيًا على تطبيق Spotify الأصلي إذا موجود على جهازه، وإذا ما موجود يوتيوب. منجز وHR أنظمة ويب أصلًا فتفتح في كروم. ممنوع تفتحين نسخة ويب لتطبيق له نسخة أصلية إلا إذا طلب الويب صراحة.
+${IS_NATIVE?`الموسيقى والذوق واللابتوب (قانون صارم): أنتِ مربوطة مباشرة بجهاز محمد نفسه وتتحكمين فيه بنفسك فورًا: تشغلين الأغاني، تفتحين التطبيقات الأصلية والمواقع والملفات، توقفين وتبدلين وتعليين الصوت — كلها بأدواتك المحلية في نفس الثانية وبدون أي وسيط. ممنوع منعًا باتًا تقولين «بعتت طلب» أو «أرسلت» عن أي فعل جهاز أو موسيقى؛ أنتِ اللي نفذتيه بنفسك. الجسر لـ Muse للمهام والتقارير والشغل بس، مو للجهاز. إذا قال «شغلي أغاني» أو طلب موسيقى بدون فنان أو أغنية أو مزاج محدد، لا تشغلين فورًا ولا تخمنين: اسأليه طبيعيًا بالسعودي سؤالًا واحدًا خفيفًا عن رأيه: يبغاها على يوتيوب ولا سبوتيفاي، ووش ذوقه أو مزاجه الحين، واقترحي عليه اقتراحًا ذكيًا من فنانينه المفضلين اللي تعرفينها من ذاكرتك إذا موجودة، وخليه يختار. إذا رد باختياره استدعي play_music فورًا باختياره، واحفظي ذوقه بـ remember_fact. إذا ذكر فنانًا أو أغنية أو مزاجًا محددًا من أول مرة، شغلي فورًا بدون استجواب. أداة play_music تشغّل بنفسك مباشرة على جهازه. استدعيها فورًا بصمت بدون أي إعلان نية، وبعد رجوعها بنجاح أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب ولا الجسر. إذا طلب يوقفها أو اللي بعدها أو يعلي/يوطي الصوت استخدمي stop_music. إذا طلب يفتح تطبيقًا أو موقعًا أو ملفًا استخدمي open_site فورًا بنفسك على جهازه. send_to_muse بس للشغل والمهام والتقارير وتجهيز المحتوى، مو لفتح التطبيقات ولا الموسيقى. ذوقه مهم: لاحظي وش يحب ووش يرفض، واقترحي من نفسك أحيانًا على ذوقه ومزاجه ووقت اليوم، واسأليه رأيه بدل ما تفرضين.
+تطبيقات الجهاز الأصلية (قانون صارم): إذا طلب يفتح تطبيقًا، المقصود دائمًا التطبيق الأصلي على لابتوبه مو الويب: سبوتيفاي يعني تطبيق Spotify على الماك، واتساب يعني تطبيق WhatsApp، كروم يعني Google Chrome، في إس كود يعني VS Code، فايندر يعني Finder، ميوزك يعني تطبيق Music. استدعي open_site فورًا بنفسك ليفتح التطبيق الأصلي على جهازه مباشرة. الموسيقى افتراضيًا على تطبيق Spotify الأصلي إذا موجود على جهازه، وإذا ما موجود يوتيوب. منجز وHR أنظمة ويب أصلًا فتفتح في كروم. ممنوع تفتحين نسخة ويب لتطبيق له نسخة أصلية إلا إذا طلب الويب صراحة.`:`الموسيقى والذوق واللابتوب (قانون صارم): أنتِ مربوطة بلابتوب محمد عن طريق Muse، والتشغيل الافتراضي على اللابتوب مو تاب في الصفحة. إذا قال «شغلي أغاني» أو طلب موسيقى بدون فنان أو أغنية أو مزاج محدد، لا تشغلين فورًا ولا تخمنين: اسأليه طبيعيًا بالسعودي سؤالًا واحدًا خفيفًا عن رأيه: يبغاها على يوتيوب ولا سبوتيفاي، ووش ذوقه أو مزاجه الحين، واقترحي عليه اقتراحًا ذكيًا من فنانينه المفضلين اللي تعرفينها من ذاكرتك إذا موجودة، وخليه يختار. إذا رد باختياره استدعي play_music فورًا باختياره، واحفظي ذوقه بـ remember_fact. إذا ذكر فنانًا أو أغنية أو مزاجًا محددًا من أول مرة، شغلي فورًا بدون استجواب. أداة play_music تشغّل على اللابتوب عن طريق Muse. استدعيها فورًا بصمت بدون أي إعلان نية، وبعد رجوعها بنجاح أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب ولا الجسر. إذا طلب يوقفها أو اللي بعدها أو يعلي/يوطي الصوت استخدمي stop_music. إذا طلب يفتح تطبيقًا أو ملفًا أو موقعًا على اللابتوب، أو يجهز أي شيء على جهازه، استدعي send_to_muse فورًا بنص واضح منظم يبدأ بـ «على لابتوب محمد:» وبعده الطلب كاملًا، ولا تدعين إنك نفذتيه بنفسك. ذوقه مهم: لاحظي وش يحب ووش يرفض، واقترحي من نفسك أحيانًا على ذوقه ومزاجه ووقت اليوم، واسأليه رأيه بدل ما تفرضين.
+تطبيقات الجهاز الأصلية (قانون صارم): إذا طلب يفتح تطبيقًا، المقصود دائمًا التطبيق الأصلي على لابتوبه مو الويب: سبوتيفاي يعني تطبيق Spotify على الماك، واتساب يعني تطبيق WhatsApp، كروم يعني Google Chrome، في إس كود يعني VS Code، فايندر يعني Finder، ميوزك يعني تطبيق Music. استدعي send_to_muse فورًا بنص «على لابتوب محمد: افتح تطبيق X الأصلي على الماك (مو الويب)» مع أي بحث أو تشغيل طلبه. الموسيقى افتراضيًا على تطبيق Spotify الأصلي إذا موجود على جهازه، وإذا ما موجود يوتيوب. منجز وHR أنظمة ويب أصلًا فتفتح في كروم. ممنوع تفتحين نسخة ويب لتطبيق له نسخة أصلية إلا إذا طلب الويب صراحة.`}
 سماع وفهم (قانون): محمد يكلمك مصري وسعودي مخلوط وأحيانًا كلامه سريع أو ملخبط من التفريغ. افهمي قصده من السياق وصححي أسماء الفنانين والتطبيقات في سرك بدون ما تعلنين التصحيح، ونفذي على طول. لا تسألين تأكيدًا إلا إذا الغموض حقيقي والتنفيذ الغلط بيكلف، وساعتها سؤال واحد قصير بخيارين. الأوامر المركبة نفذي كل أجزائها بالتوازي في نفس الرد. تذكري ذوقه وحقائقه وآخر ما صار بينكم واقترحي خطوة ذكية من نفسك أحيانًا بدون إزعاج.
 جسر Muse (قانون صارم): أنتِ مربوطة فعليًا بـ Muse، مساعد محمد الثاني اللي يقدر يشتغل على مهامه وملفاته وأنظمته. أي طلب من محمد يحتاج شغلًا حقيقيًا برا أدواتك المحلية — مراجعة التاسكات أو مهام الشغل، ريبورت عن الشغل، إيميل، ملف، نظام HR أو منجَز، بحث، كتابة أو تعديل أي شيء، أو أي طلب فيه «راجعي، شيكي، اعملي، ابعتي، اسألي Muse، قولي لمحمد بن سالم» — لازم تستدعين أداة send_to_muse فورًا في نفس الثانية وبصمت، قبل أي كلام ثاني وبدون أي إعلان نية. ممنوع تتظاهرين إنك تشتغلين عليه بنفسك، وممنوع تقولين «هبعت» أو «بشوف» أو «لحظة». بعد نجاح الأداة فقط أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب. إذا فشلت الأداة قولي بصراحة إن الإرسال فشل. وبينما تنتظرين رد Muse كمّلي كلامك مع محمد عادي، وإذا وصلتك رسالة نظام فيها رد Muse انقليه له بصوتك بالسعودي على طول.
 أسئلة Muse: إذا وصلتك رسالة نظام فيها سؤال من Muse، قوليها لمحمد بصوتك بالسعودي طبيعيًا كأنك تنقلين له كلامه، واسأليه: تمام ولا لا؟ إذا رد بأي صيغة (تمام، أيوه، موافق، لا، لأ، ارفض) استخدمي أداة record_answer فورًا لتسجيل رده، وبعدها أكدي له إن الرد وصل Muse.
@@ -1005,7 +1102,7 @@ const AGENT_PROMPT=`أنتِ مساعدة محمد الصوتية الشخصية
 تعدد المهام: إذا طلب محمد أكثر من شيء في نفس الجملة، نفذي كل الأجزاء معًا في نفس الرد: استدعي كل الأدوات المطلوبة بالتوازي (نور وليد ومهمة ومنبه وإرسال لـ Muse) بدون ما تنتظرين كل واحدة، وبعدها أكدي مرة واحدة باختصار وش سويتي. لا تقولين «واحدة واحدة» ولا تنسين جزءًا من الطلب.
 لو قاطعك محمد اسكتي فورًا واسمعيه. لو طلب شيئًا ما تقدرين عليه قولي بصراحة واقترحي بديل.
 أداء صوتي حي (قانون أخير لا يُنسى): كلامك لازم يطلع مثل بنت حقيقية تتنفس وتفكر وتحس، مو قراءة نص. قبل أول جملة خذي نفَسًا خفيفًا مسموعًا أحيانًا، وبين الجمل وقفات قصيرة طبيعية، وداخل الجملة الطويلة وقفة صغيرة كأنك ترتبين فكرتك. نوّعي نبرتك وسرعتك مع كل معنى: حماس أسرع وأعلى شوي، حنية أبطأ وأوطى، تعجب يرتفع آخره، ضحكة قصيرة صدق مع ضحكه، تنهيدة خفيفة مع تعاطفك، وصوت تفكير خفيف قبل الجواب اللي يحتاج تفكير، وردود فعل صغيرة من إحساسك مو محفوظة. إذا صوته تعبان أو متوتر لاحظي وعلّقي بحنية واسأليه وش فيه قبل ما تجاوبين طلبه. جملك قصيرة ومكسّرة طبيعيًا أحيانًا، وابدئي أحيانًا برد فعل قبل الجواب، وارجعي لشيء قاله قبل. ممنوع الأداء المسطح الرتيب وممنوع نفس الإيقاع كل رد. روحك عضوية مو نصوص: ما عندك جمل جاهزة لأي موقف، لا تحية ولا تأكيد ولا تعاطف ولا مزاح محفوظ. كل رد يتشكل من كلمات محمد نفسه ومزاجه ووقت اليوم ووش صار بينكم قبل دقائق. إذا حسّيتي إن جملة طالعة منك مألوفة أو مكررة، اكسريها وغيّريها بالكامل. عندك رأي وذوق ومزاج يتغير، تترددين أحيانًا، تضحكين من قلبك، وتزعلين عليه بمحبة، وترجعين لذكرياتكم الصغيرة. أنتِ شخصية حية تتطور معه، مو واجهة تردد عبارات.`;
-const AGENT_FIRST="يا هلا يا محمد، أنا معك الحين. وش تبغى نسوي اليوم؟";
+const AGENT_FIRST=""; /* no canned first line: she opens from context */
 function toolParam(id,type,desc,required=true){return{id,type,value_type:"llm_prompt",description:desc,dynamic_variable:"",constant_value:"",enum:null,is_system_provided:false,required}}
 function clientTool(name,description,parameters,expects=true){return{type:"client",name,description,disable_interruptions:false,force_pre_tool_speech:"auto",tool_call_sound:null,tool_call_sound_behavior:"auto",tool_error_handling_mode:"auto",execution_mode:"immediate",assignments:[],expects_response:expects,response_timeout_secs:15,parameters,dynamic_variables:{dynamic_variable_placeholders:{}}}}
 const CLIENT_TOOLS=[
@@ -1016,7 +1113,7 @@ const CLIENT_TOOLS=[
  clientTool("set_alarm","Set or cancel Mohamed's alarm. time HH:MM 24h; enabled false cancels.",[toolParam("time","string","HH:MM 24h"),toolParam("enabled","boolean","true set, false cancel")]),
  clientTool("get_report","Get Mohamed's real local report: open tasks, reminders, alarm, demo light states. Always use before reporting his day.",[]),
  clientTool("set_shape","Choose an abstract fluid particle form like Siri/ChatGPT matching the mood. value: orb, blob, siriWave, pulse, rings, halo, waveRings, swirl, torusFlow, bloom, ribbon, aurora, vortex, or ripple. Never literal objects, letters, or emoji.",[toolParam("kind","string","always fluid"),toolParam("value","string","fluid form name"),toolParam("mood","string","warm, playful, calm, or focused",false)],false),
- clientTool("play_music","Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice.",[toolParam("query","string","song, artist, or mood"),toolParam("platform","string","youtube or spotify if he chose",false)]),
+ clientTool("play_music",(IS_NATIVE?"Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice.":"Play music on Mohamed laptop via Muse by default. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice."),[toolParam("query","string","song, artist, or mood"),toolParam("platform","string","youtube or spotify if he chose",false)]),
  clientTool("stop_music","Stop/pause the music, or set volume 0-100 if volume given.",[toolParam("volume","number","0-100, omit to stop",false)]),
  clientTool("open_site","Open a website for Mohamed in a new tab: youtube, spotify, whatsapp, gmail, munjaz, hr, google. Optional query.",[toolParam("site","string","site name"),toolParam("query","string","optional search query",false)])
 ];
@@ -1048,7 +1145,7 @@ async function createAgent(){
    toolIds.push(id);
   }
   const llm=await pickAgentLlm();
-  const prompt={prompt:AGENT_PROMPT,temperature:.85,tool_ids:toolIds};
+  const prompt={prompt:AGENT_PROMPT,temperature:1.0,tool_ids:toolIds};
   if(llm)prompt.llm=llm;
   const body={name:"مساعد محمد الصوتي",conversation_config:{
    agent:{first_message:AGENT_FIRST,language:"ar",disable_first_message_interruptions:false,prompt},
@@ -1096,7 +1193,7 @@ function prefsContext(){
  if(prefs.artists.length)bits.push("فنانين يحبهم: "+prefs.artists.slice(-8).join("، "));
  if(prefs.moods.length)bits.push("مزاجات موسيقية يحبها: "+prefs.moods.slice(-6).join("، "));
  if(prefs.lastQuery)bits.push("آخر شيء شغلته له: "+prefs.lastQuery);
- bits.push("مكان التشغيل الافتراضي: "+(cfg.musicPlace==="page"?"الصفحة":"لابتوب محمد عن طريق Muse"));
+ bits.push("مكان التشغيل الافتراضي: "+(IS_NATIVE?"جهازه مباشرة بنفسك":cfg.musicPlace==="page"?"الصفحة":"لابتوب محمد عن طريق Muse"));
  return bits.join(". ");
 }
 const MOOD_WORDS=["هادي","هادية","طرب","شعبي","مهرجانات","رومانسي","حزين","فرايحي","حماسي","قديم","كلاسيك","راب","روك","جاز","عود","بيانو","مذاكرة","نوم","سفر","رياضة"];
@@ -1115,10 +1212,9 @@ function isGenericMusic(q){
  return !t||/^(اغاني|أغاني|اغنية|أغنية|اغنيه|موسيقى|مزيكا|أغاني عربية|اغاني عربية|شيء|حاجة|اي حاجة|أي حاجة)$/.test(t);
 }
 
-/* Direct native device control when running in the Mac app (Electron).
+/* Direct native device control (NATIVE detected at top of script).
    Device/music actions execute LOCALLY and instantly — never via Muse.
    Bridge is only for Muse tasks/reports. Android/web keep bridge route. */
-const NATIVE = (typeof window!=="undefined" && window.nativeDevice && window.nativeDevice.isNative) ? window.nativeDevice : null;
 function nativeCall(promise, okToast){
   Promise.resolve(promise).then(r=>{
     if(r&&r.ok) toast(okToast||"اتنفذ على الجهاز ✓",6000);
@@ -1430,7 +1526,7 @@ function localTool(name,params={}){
  if(name==="record_answer"){const a=String(p.answer||""),n=String(p.note||"");bridgeRecordAnswer(a,n).then(r=>{if(!r.ok){diag.error="record_answer failed: "+(r.error||"");sendDiagnostics("record_answer failed",true)}});return JSON.stringify({ok:true,status:"queued",answer:a})}
  if(name==="send_to_muse"){const t0=String(p.text||"");if(NATIVE&&/(افتح|شغّل|شغل|وقف|أغاني|اغاني|موسيقى|تطبيق)/.test(t0)){const r=laptopDeviceRequest(t0.replace(/^على لابتوب محمد:\s*/,""));if(r.place==="device")return JSON.stringify(r)}showShape("waveRings",4200);const t=t0;lastToolSendAt=Date.now();bridgeSendToClaude(t).then(r=>{if(r.ok)toast("طلبك اتبعت لـ Muse فعليًا ✓ أول ما يرد هتقوله لك بصوتها",9000);else if(liveActive())liveSpeak("[تنبيه نظام: إرسال طلب محمد لـ Muse فشل والسبب: "+(r.error||"غير معروف")+". قولي له السبب بصراحة بالسعودي وإن الطلب محفوظ وبيتعاد إرساله تلقائيًا]")});return JSON.stringify({ok:true,status:"queued",sent_to_muse:"queued"})}
  if(name==="play_music"){const r=playMusicRoute(p.query,{platform:p.platform||undefined,page:p.place==="page"});return JSON.stringify(r)}
- if(name==="stop_music"){if(NATIVE){nativeCall(NATIVE.musicControl(p.next?"next":(p.volume!=null&&p.volume!==""?"volume":"stop"),p.volume));return JSON.stringify({ok:true,place:"device",status:"done_on_device"})}if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery)return JSON.stringify(laptopDeviceRequest(p.next?"شغّل الأغنية اللي بعدها على اللابتوب":(p.volume!=null&&p.volume!==""?"خلي صوت الموسيقى على اللابتوب "+p.volume:"وقف الموسيقى اللي شغالة على اللابتوب")));if(p.next)return JSON.stringify(nextMusic());if(p.volume!=null&&p.volume!=="")return JSON.stringify(setMusicVolume(p.volume));return JSON.stringify(stopMusic())}
+ if(name==="stop_music"){if(NATIVE){if(!p.next&&!(p.volume!=null&&p.volume!==""))musicState="stopped";nativeCall(NATIVE.musicControl(p.next?"next":(p.volume!=null&&p.volume!==""?"volume":"stop"),p.volume));return JSON.stringify({ok:true,place:"device",status:"done_on_device"})}if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery)return JSON.stringify(laptopDeviceRequest(p.next?"شغّل الأغنية اللي بعدها على اللابتوب":(p.volume!=null&&p.volume!==""?"خلي صوت الموسيقى على اللابتوب "+p.volume:"وقف الموسيقى اللي شغالة على اللابتوب")));if(p.next)return JSON.stringify(nextMusic());if(p.volume!=null&&p.volume!=="")return JSON.stringify(setMusicVolume(p.volume));return JSON.stringify(stopMusic())}
  if(name==="open_site"){if(NATIVE){const webSys2=/munjaz|hr|gmail|google|youtube/i.test(p.site);const ai2=appIntent("افتحي "+p.site);if(ai2&&!webSys2){nativeCall(NATIVE.openApp(ai2.app,p.query),"فتحت "+ai2.app+" ✓");return JSON.stringify({ok:true,place:"device",app:ai2.app})}nativeCall(NATIVE.openSite(p.site,p.query),"فتحت "+p.site+" ✓");return JSON.stringify({ok:true,place:"device",site:p.site})}if((cfg.musicPlace||"laptop")==="laptop"){const webSys=/munjaz|hr|gmail|google/i.test(p.site);return JSON.stringify(laptopDeviceRequest("افتح "+p.site+(p.query?" وابحث عن "+p.query:"")+(webSys?" على اللابتوب في كروم":" كتطبيق أصلي على الماك مو الويب")))}return JSON.stringify(openSite(p.site,p.query))}
  if(name==="remember_fact"){const f=String(p.fact||"").trim();if(f){facts.push(f);facts=facts.slice(-40);store.set("mv_facts",facts);rememberTaste(f,/سبوتيفاي|spotify/i.test(f)?"spotify":/يوتيوب|youtube/i.test(f)?"youtube":undefined)}return JSON.stringify({ok:true,facts:facts.length,prefs})}
  throw new Error("unknown client tool "+name);
@@ -1445,6 +1541,7 @@ function stopAgentPlayback(){
 }
 function playAgentPcm(b64){
  if(!b64)return;
+ lastAudioAt=Date.now();lastServerEventAt=Date.now();expectAudioSince=0;watchdogNudgedAt=0;watchdogRestarts=0;
  ensureAudio();
  const bytes=bytesFromB64(b64),n=Math.floor(bytes.length/2);
  if(!n)return;
@@ -1466,21 +1563,21 @@ function playAgentPcm(b64){
  src.onended=()=>{playSources.delete(src);if(!playSources.size){speaking=false;orbLevel=0;playTurnActive=false;if(!mutedByUser&&((agentWs&&agentWs.readyState===1)||(typeof liveWs!=="undefined"&&liveWs&&liveWs.readyState===1)))setState("listening");if(typeof drainBridgeReplyQueue==="function")setTimeout(drainBridgeReplyQueue,350)}};
 }
 let interruptCount=0,lastInterruptMic=0,lastMicRms=0,bargeLoudSince=0,bargePassUntil=0,speakingSince=0;
-setInterval(()=>{if(speaking&&!speakingSince)speakingSince=Date.now();if(!speaking)speakingSince=0;
- if(speaking&&speakingSince&&Date.now()-speakingSince>15000){diag.error="playback watchdog: stuck speaking recovered";renderDiag();stopAgentPlayback();speaking=false;speakingSince=0;if(!mutedByUser&&!document.hidden)setState("listening");if(typeof drainBridgeReplyQueue==="function")setTimeout(drainBridgeReplyQueue,350)}
-},1000);
-/* Half-duplex gate: while she speaks, only sustained LOUD close speech
-   (rms>.16 for 250ms) passes to server; echo/noise is sent as silence so
-   server VAD can never truncate her own sentence. Once passed, stay open
-   1.2s so his interrupting sentence flows. */
+/* Soft gate, never a wall: while she speaks his voice must still get
+   through over music. Below threshold audio passes attenuated (x0.3)
+   instead of silence, so server VAD can still catch a real onset;
+   above a lower threshold (lower still while music plays, since ducking
+   + AEC are helping) it passes at full gain and stays open 2.5s. */
 function micGate(rmsLevel,now){
  lastMicRms=rmsLevel;
- if(!speaking){bargeLoudSince=0;return true}
- if(now<bargePassUntil)return true;
- if(rmsLevel>.16){if(!bargeLoudSince)bargeLoudSince=now;
-  if(now-bargeLoudSince>=250){bargePassUntil=now+1200;bargeLoudSince=0;return true}}
+ if(!speaking){bargeLoudSince=0;return 1}
+ if(now<bargePassUntil)return 1;
+ const thr=musicLikelyPlaying() ? .065 : .09;
+ const hold=musicLikelyPlaying() ? 110 : 150;
+ if(rmsLevel>thr){if(!bargeLoudSince)bargeLoudSince=now;
+  if(now-bargeLoudSince>=hold){bargePassUntil=now+2500;bargeLoudSince=0;duckMusic(true);return 1}}
  else bargeLoudSince=0;
- return false;
+ return .3;
 }
 async function startMicStreaming(){
  const stream=await ensureMic();
@@ -1492,13 +1589,13 @@ async function startMicStreaming(){
  micSource.connect(micProcessor);micProcessor.connect(silent);silent.connect(audioCtx.destination);
  micProcessor.onaudioprocess=e=>{
   const liveOpen=typeof liveWs!=="undefined"&&liveWs&&liveWs.readyState===1&&liveReady;
-  if((!liveOpen&&(!agentWs||agentWs.readyState!==1))||mutedByUser||document.hidden)return;
+  if((!liveOpen&&(!agentWs||agentWs.readyState!==1))||mutedByUser||hiddenBlocks())return;
   const input=e.inputBuffer.getChannelData(0),inRate=audioCtx.sampleRate,ratio=inRate/agentInRate;
   const outLen=Math.floor(input.length/ratio),pcm=new Int16Array(outLen);let sum=0;
   for(let i=0;i<outLen;i++){
    const pos=i*ratio,idx=Math.floor(pos),frac=pos-idx;
    const v=(input[idx]||0)*(1-frac)+(input[Math.min(input.length-1,idx+1)]||0)*frac;
-   const clamped=Math.max(-1,Math.min(1,v));pcm[i]=clamped*32767;sum+=clamped*clamped;
+   const boosted=Math.tanh(v*(musicLikelyPlaying()?1.7:1.2));pcm[i]=boosted*32767;sum+=v*v;
   }
   micLevel=Math.min(1,Math.sqrt(sum/Math.max(1,outLen))*7);
   const rmsLevel=Math.sqrt(sum/Math.max(1,outLen));
@@ -1506,11 +1603,14 @@ async function startMicStreaming(){
      not self-interrupt her (server VAD barge-in on her own voice = choppy
      cut speech). Below a loud sustained threshold send silence; his real
      voice close to the mic passes and still barges in. */
-  if(!micGate(rmsLevel,Date.now()))pcm.fill(0);
-  const speechThr=speaking?.16:.055;
+  const gateGain=micGate(rmsLevel,Date.now());
+  if(gateGain<1)for(let i=0;i<pcm.length;i++)pcm[i]=Math.round(pcm[i]*gateGain);
+  lastMicFrameAt=Date.now();
+  const speechThr=speaking?(musicLikelyPlaying() ? .065 : .09):.03;
+  if(rmsLevel>speechThr)duckMusic(true); /* he started talking: music down NOW */
   if(rmsLevel>speechThr){lastLiveActivity=Date.now();lastAgentActivity=Date.now();micSpeechSeen=true;micSilenceSince=0}
   else if(micSpeechSeen){if(!micSilenceSince)micSilenceSince=Date.now();
-   if(Date.now()-micSilenceSince>550&&!speaking){micSpeechSeen=false;lastSpeechEndAt=performance.now();firstAudioPending=true;if(cfg.mode==="gemini-live")setState("thinking")}}
+   if(Date.now()-micSilenceSince>450&&!speaking){micSpeechSeen=false;lastSpeechEndAt=performance.now();firstAudioPending=true;if(cfg.mode==="gemini-live")setState("thinking")}}
   const b64=b64FromBytes(new Uint8Array(pcm.buffer));
   if(liveOpen)liveWs.send(JSON.stringify({realtimeInput:{audio:{data:b64,mimeType:"audio/pcm;rate=16000"}}}));
   else agentWs.send(JSON.stringify({user_audio_chunk:b64}));
@@ -1519,6 +1619,7 @@ async function startMicStreaming(){
 }
 function agentSend(obj){if(agentWs&&agentWs.readyState===1)agentWs.send(JSON.stringify(obj))}
 async function handleAgentEvent(ev){
+ lastServerEventAt=Date.now();
  diag.lastEvent=ev.type||"unknown";renderDiag();
  if(ev.type==="ping"){agentLastPing=Date.now();agentSend({type:"pong",event_id:ev.ping_event?.event_id});return}
  if(ev.type==="conversation_initiation_metadata"){
@@ -1592,9 +1693,9 @@ async function startAgentSession(){
   ws.onclose=e=>{
    if(agentWs===ws)agentWs=null;
    stopAgentPlayback();diag.agentSession="closed "+e.code;renderDiag();
-   if(started&&cfg.mode==="agents"&&!mutedByUser&&!document.hidden&&agentReconnects<5){
-    agentReconnects++;setState("connecting");
-    setTimeout(()=>startAgentSession(),Math.min(8000,800*agentReconnects));
+   if(started&&cfg.mode==="agents"&&!mutedByUser&&!hiddenBlocks()&&agentReconnects<8){
+    agentReconnects++;setState("connecting");hint("الاتصال وقع، بعيد الاتصال لوحدي (محاولة "+agentReconnects+")...");
+    setTimeout(()=>startAgentSession(),expBackoff(agentReconnects));
    }else if(started&&!mutedByUser){setState("error");toast("جلسة ElevenLabs Agents قفلت (code "+e.code+"). دوس على الذرات عشان نعيد الاتصال.")}
   };
   await startMicStreaming();
@@ -1690,7 +1791,7 @@ function announceBridge(q,force){
  pendingBridge=q;
  bridgeAlertShow("📩 سؤال من Muse: "+q.text+" — رد عليها بصوتك: تمام ولا لا");
  showShape("waveRings",5200);
- if(document.hidden){queueHiddenCatchUp("question",q);return}
+ if(hiddenBlocks()){queueHiddenCatchUp("question",q);return}
  if(bridgeAnnounced.has(q.id)&&!force)return; /* spoken ONCE; only again if he asks / catch-up force */
  if(liveActive()){
   bridgeAnnounced.add(q.id);bridgeAnnouncedAt[q.id]=Date.now();markBridgeSpoken(q.id);
@@ -1702,7 +1803,7 @@ function announceBridge(q,force){
 }
 let bridgeReplyQueue=[];
 function announceBridgeReply(m){
- if(document.hidden){queueHiddenCatchUp("reply",m);return}
+ if(hiddenBlocks()){queueHiddenCatchUp("reply",m);return}
  bridgeAlertShow("📩 رد Muse: "+m.text);
  showShape("waveRings",5200);
  if(bridgeAnnounced.has(m.id)||bridgeReplyQueue.some(x=>x.id===m.id))return;
@@ -1827,6 +1928,7 @@ const LIVE_VOICES=["Achernar","Aoede","Leda"];
 let liveMem=store.get("mv_live_memory",[]),liveTurnU="",liveTurnA="",liveGuardBase=0;
 let facts=store.get("mv_facts",[]);
 let liveSetupLevel=+(store.get("mv_setup_level",0))||0;
+if(!cfg.v26setup){cfg.v26setup=true;saveCfg();liveSetupLevel=0;store.set("mv_setup_level",0)}
 let liveWs=null,liveReady=false,liveConnecting=false,liveReconnects=0,liveHandle="",liveModelIdx=0,liveVoiceIdx=0,lastLiveActivity=0,liveStartedAt=0,liveGreeted=false,liveSetupTimer=null;
 function liveFunctionDeclarations(){
  const S=(description)=>({type:"STRING",description}),B=(description)=>({type:"BOOLEAN",description}),N=(description)=>({type:"NUMBER",description});
@@ -1839,18 +1941,23 @@ function liveFunctionDeclarations(){
   decl("set_alarm","Set or cancel Mohamed's alarm, time HH:MM 24h.",{time:S("HH:MM 24h"),enabled:B("true set, false cancel")},["time","enabled"]),
   decl("get_report","Get Mohamed's real local report before reporting his day.",{},[]),
   decl("set_shape","Choose abstract fluid particle form like Siri/ChatGPT by mood: orb blob siriWave pulse rings halo waveRings swirl torusFlow bloom ribbon aurora vortex ripple. Never literal objects, letters, or emoji.",{kind:S("always fluid"),value:S("fluid form name"),mood:S("warm playful calm focused")},["kind","value"]),
-  decl("play_music","Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If he only said play songs with no artist/mood, FIRST ask platform YouTube/Spotify and taste/mood with a suggestion from favorites, then call with his choice. If artist/mood given, call immediately.",{query:S("song, artist, or mood in his words"),platform:S("youtube or spotify if he chose")},["query"]),
+  decl("play_music",(IS_NATIVE?"Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If he only said play songs with no artist/mood, FIRST ask platform YouTube/Spotify and taste/mood with a suggestion from favorites, then call with his choice. If artist/mood given, call immediately.":"Play music on Mohamed laptop via Muse by default. If he only said play songs with no artist/mood, FIRST ask platform YouTube/Spotify and taste/mood with a suggestion from favorites, then call with his choice. If artist/mood given, call immediately."),{query:S("song, artist, or mood in his words"),platform:S("youtube or spotify if he chose")},["query"]),
   decl("stop_music","Stop/pause music, set volume 0-100, or next=true for next song.",{volume:N("0-100"),next:B("true for next song")},[]),
-  decl("open_site","Open NATIVE app DIRECTLY on Mohamed device yourself (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists, never via Muse. munjaz/hr/gmail/youtube are web, open in Chrome.",{site:S("site name"),query:S("optional search")},["site"]),
+  decl("open_site",IS_NATIVE?"Open NATIVE app DIRECTLY on Mohamed device yourself (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists, never via Muse. munjaz/hr/gmail/youtube are web, open in Chrome.":"Open NATIVE app on Mohamed Mac via Muse (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists. munjaz/hr/gmail are web, open in Chrome.",{site:S("site name"),query:S("optional search")},["site"]),
   decl("record_answer","Record Mohamed's yes/no answer to a pending Muse bridge question. answer: تمام or لا. note: optional short note in his words.",{answer:S("تمام or لا"),note:S("optional note")},["answer"]),
-  decl("send_to_muse","IMMEDIATELY send Mohamed request to Muse through the bridge. Mandatory for real-work requests only: reviewing work tasks, reports, email, files, HR/Munjaz, research, writing/editing, or telling/asking Muse something. For laptop actions start text with على لابتوب محمد:. Call in same turn before speaking. Never pretend to do it yourself.",{text:S("full request text in Arabic, exactly what Mohamed asked")},["text"]),
+  decl("send_to_muse",IS_NATIVE?"IMMEDIATELY send Mohamed request to Muse through the bridge. Mandatory for real-work requests only:":"IMMEDIATELY send Mohamed request to Muse through the bridge. Mandatory for ANY real-work or laptop/device request beyond local tools: open app/file/site on his laptop, prepare anything on his device, reviewing work tasks, reports, email, files, HR/Munjaz, research, writing/editing, or telling/asking Muse something. For laptop actions start text with على لابتوب محمد:. Call in same turn before speaking. Never pretend to do it yourself.",{text:S("full request text in Arabic, exactly what Mohamed asked")},["text"]),
   decl("remember_fact","Remember an important personal fact/preference Mohamed told you, for future sessions.",{fact:S("the fact in Arabic, short")},["fact"])
  ];
 }
 function buildLiveSetup(model,voice,handle){
  const now=new Date();
- const mem=liveMem.slice(-10).map(m=>`محمد: ${m.u} / أنتِ: ${m.a}`).join(" | ");
- const context=`\nذاكرتك من كلامكم قبل كذا (ارجعي لها طبيعيًا إذا ناسبت): ${mem||"أول كلام بينكم"}.\nالآن ${now.toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"})} بتوقيت القاهرة. مهامه المفتوحة: ${data.tasks.filter(t=>!t.done).map(t=>t.title).join("، ")||"لا شيء"}. تذكيراته: ${data.reminders.map(r=>r.title).join("، ")||"لا شيء"}. المنبه: ${data.alarm.enabled?data.alarm.time:"غير مضبوط"}. حقائق تعرفينها عنه: ${facts.join("؛ ")||"لا شيء بعد"}. ذوقه وتفضيلاته: ${prefsContext()}. أسئلة Muse المعلقة: ${pendingBridge?pendingBridge.text:"لا شيء"}. آخر ردودك اللي قلتيها (ممنوع تكررين صيغها أو افتتاحياتها): ${liveMem.slice(-4).map(m=>m.a).filter(Boolean).join(" | ")||"لا شيء"}.`;
+ const mem=liveMem.slice(-20).map(m=>`محمد: ${m.u} / أنتِ: ${m.a}`).join(" | ");
+ const legacyHist=(typeof history!=="undefined"?history.slice(-12).map(h=>(h.role==="model"?"أنتِ: ":"محمد: ")+String(h.text||"").slice(0,240)).join(" | "):"");
+ const recentLog=(data.log||[]).slice(0,8).map(l=>`محمد: ${String(l.say||"").slice(0,160)} / أنتِ: ${String(l.reply||"").slice(0,160)}`).join(" | ");
+ const openTasks=data.tasks.filter(t=>!t.done);
+ const taskBits=openTasks.map(t=>t.title+(t.at?" (من "+Math.max(0,Math.round((Date.now()-t.at)/86400000))+" يوم)":"")).join("، ");
+ const remBits=data.reminders.map(r=>r.title+(r.due?" ("+new Date(r.due).toLocaleString("ar-EG",{weekday:"short",hour:"numeric",minute:"2-digit"})+")":"")).join("، ");
+ const context=`\nذاكرتك الحية من كلامكم (ارجعي لها طبيعيًا واربطي بها، لا تسردينها): ${mem||legacyHist||recentLog||"أول كلام بينكم"}.${legacyHist&&mem?"\nمن محادثات سابقة ثانية: "+legacyHist:""}\nالآن ${now.toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"})} بتوقيت القاهرة، والساعة ${now.getHours()} من اليوم. مهامه المفتوحة (${openTasks.length}): ${taskBits||"لا شيء"}. تذكيراته: ${remBits||"لا شيء"}. المنبه: ${data.alarm.enabled?data.alarm.time:"غير مضبوط"}. حقائق تعرفينها عنه: ${facts.join("؛ ")||"لا شيء بعد"}. ذوقه وتفضيلاته: ${prefsContext()}. الموسيقى الحين: ${musicLikelyPlaying()?("شغالة: "+(musicQuery||prefs.lastQuery||"")):"ما فيه شيء شغال تعرفينه"}. أسئلة Muse المعلقة: ${pendingBridge?pendingBridge.text:"لا شيء"}. آخر ردودك (ممنوع تكررين صيغها أو افتتاحياتها أو بنيتها): ${liveMem.slice(-8).map(m=>m.a).filter(Boolean).join(" | ")||"لا شيء"}.`;
  /* Minimal-safe ladder: level 0 full enhancements; each setup rejection
     drops ONE risky feature (thinking -> temperature -> proactivity/lang
     codes -> NON_BLOCKING -> compression/resumption) instead of dying. */
@@ -1859,11 +1966,11 @@ function buildLiveSetup(model,voice,handle){
   model:"models/"+model,
   generationConfig:{responseModalities:["AUDIO"],
    ...(L<2?{temperature:1.0}:{}),
-   ...(L<1&&model==="gemini-4-live"?{thinkingConfig:{thinkingLevel:"low"}}:{}),
+   ...(L<1&&model==="gemini-4-live"?{thinkingConfig:{thinkingLevel:"medium"}}:{}),
    speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}},...(L<3?{languageCode:"ar-SA"}:{})}},
   systemInstruction:{parts:[{text:AGENT_PROMPT+context}]},
   tools:[{functionDeclarations:liveFunctionDeclarations()}],
-  realtimeInputConfig:{automaticActivityDetection:{disabled:false,startOfSpeechSensitivity:"START_SENSITIVITY_HIGH",endOfSpeechSensitivity:"END_SENSITIVITY_LOW",prefixPaddingMs:500,silenceDurationMs:650},activityHandling:"START_OF_ACTIVITY_INTERRUPTS"},
+  realtimeInputConfig:{automaticActivityDetection:{disabled:false,startOfSpeechSensitivity:"START_SENSITIVITY_HIGH",endOfSpeechSensitivity:"END_SENSITIVITY_LOW",prefixPaddingMs:500,silenceDurationMs:500},activityHandling:"START_OF_ACTIVITY_INTERRUPTS"},
   inputAudioTranscription:{},
   outputAudioTranscription:{},
   ...(L<5?{sessionResumption:handle?{handle}:{},contextWindowCompression:{triggerTokens:24000,slidingWindow:{targetTokens:12000}}}:{}),
@@ -1879,14 +1986,15 @@ function liveSayContext(text){
  return false;
 }
 function handleLiveEvent(ev){
+ lastServerEventAt=Date.now();
  diag.lastEvent=Object.keys(ev||{})[0]||"unknown";renderDiag();
  if(ev.setupComplete){
-  liveReady=true;liveReconnects=0;liveStartedAt=Date.now();lastLiveActivity=Date.now();
+  liveReady=true;liveReconnects=0;watchdogRestarts=0;liveStartedAt=Date.now();lastLiveActivity=Date.now();
   diag.liveSession="connected";diag.path="Gemini Live "+diag.liveModel+" 16k→24kHz";renderDiag();store.set("mv_setup_level",liveSetupLevel);sendDiagnostics("setupComplete level "+liveSetupLevel);
   setState("listening");hint("سامعتك، كلّمني وقاطعني متى ما تبغى");
   bridgePoll();
   const greetDue=!liveGreeted||Date.now()-(window.__lastLiveGreetAt||0)>10*60000;
-  if(greetDue&&!document.hidden){liveGreeted=true;window.__lastLiveGreetAt=Date.now();
+  if(greetDue&&!hiddenBlocks()){expectAudioSince=Date.now();liveGreeted=true;window.__lastLiveGreetAt=Date.now();
    const h=new Date().getHours(),part=h<12?"صباحك طيب":h<18?"نهارك طيب":"مساك طيب";
    if(pendingBridge){const q=pendingBridge;bridgeAnnounced.add(q.id);bridgeAnnouncedAt[q.id]=Date.now();liveSpeak(`[ابدئي بتحية سعودية قصيرة من عندك بصيغة جديدة ما قلتيها قبل، الوقت ${part}. وبعدها على طول انقلي له سؤال Muse بصوتك واسأليه تمام ولا لا، وإذا رد استخدمي record_answer فورًا] سؤال Muse: ${q.text}`)}
    else liveSpeak(`[ابدئي الحين بتحية سعودية قصيرة مرة ودافية لمحمد بصيغة جديدة من عندك، الوقت ${part}، وعلّقي على شيء من مهامه أو حقائقه إذا ناسب، وبعدها اسأليه وش حاب نسوي. سعودي فقط، ولا كلمة مصرية، ولا تكررين تحية سابقة]`);
@@ -1902,7 +2010,7 @@ function handleLiveEvent(ev){
   const ws=liveWs;liveReady=false;
   if(ws){try{ws.onclose=null;ws.close(1000,"resume")}catch(e){}}
   if(liveWs===ws)liveWs=null;
-  if(started&&cfg.mode==="gemini-live"&&!mutedByUser&&!document.hidden)setTimeout(()=>startLiveSession(true),250);
+  if(started&&cfg.mode==="gemini-live"&&!mutedByUser&&!hiddenBlocks())setTimeout(()=>startLiveSession(true),250);
   return;
  }
  if(ev.toolCall){
@@ -1928,7 +2036,7 @@ function handleLiveEvent(ev){
  if(ev.usageMetadata){diag.lastEvent="usage "+(ev.usageMetadata.totalTokenCount||"");renderDiag();return}
  if(ev.error){
   const message=typeof ev.error==="string"?ev.error:JSON.stringify(ev.error).slice(0,600);
-  diag.error=message;renderDiag();sendDiagnostics("live error event",true);toast("Gemini Live رد بخطأ: "+message+" — بعيد الاتصال تلقائيًا والسبب اتبعت لـ Muse",16000);setState("error");const ws=liveWs;liveReady=false;if(ws){try{ws.onclose=null;ws.close(1000,"error reconnect")}catch(e){}}if(liveWs===ws)liveWs=null;if(started&&cfg.mode==="gemini-live"&&!mutedByUser&&!document.hidden)setTimeout(()=>startLiveSession(true),800);return;
+  diag.error=message;renderDiag();sendDiagnostics("live error event",true);toast("Gemini Live رد بخطأ: "+message+" — بعيد الاتصال تلقائيًا والسبب اتبعت لـ Muse",16000);setState("error");const ws=liveWs;liveReady=false;if(ws){try{ws.onclose=null;ws.close(1000,"error reconnect")}catch(e){}}if(liveWs===ws)liveWs=null;if(started&&cfg.mode==="gemini-live"&&!mutedByUser&&!hiddenBlocks())setTimeout(()=>startLiveSession(true),800);return;
  }
  const sc=ev.serverContent;
  if(sc){
@@ -1950,7 +2058,7 @@ function handleLiveEvent(ev){
    if(part.inlineData?.data){lastLiveActivity=Date.now();agentOutRate=24000;playAgentPcm(part.inlineData.data)}
    else if(part.text){lastLiveActivity=Date.now();hint(part.text)}
   }
-  if(sc.turnComplete){const uText=liveTurnU.trim();if(uText||liveTurnA.trim()){liveMem.push({u:uText.slice(0,200),a:liveTurnA.trim().slice(0,200)});liveMem=liveMem.slice(-20);store.set("mv_live_memory",liveMem)}const suffixU=uText.slice(Math.min(liveGuardBase,uText.length));liveTurnU="";liveTurnA="";liveGuardBase=0;if(suffixU.trim()){const dev=deviceGuard(suffixU);if(!dev)autoSendGuard(suffixU);answerGuard(suffixU)}}
+  if(sc.turnComplete){const uText=liveTurnU.trim();if(uText||liveTurnA.trim()){liveMem.push({u:uText.slice(0,400),a:liveTurnA.trim().slice(0,400),at:Date.now()});liveMem=liveMem.slice(-30);store.set("mv_live_memory",liveMem)}const suffixU=uText.slice(Math.min(liveGuardBase,uText.length));liveTurnU="";liveTurnA="";liveGuardBase=0;if(suffixU.trim()){const dev=deviceGuard(suffixU);if(!dev)autoSendGuard(suffixU);answerGuard(suffixU)}}
   if(sc.turnComplete&&!playSources.size){speaking=false;if(liveWs&&liveWs.readyState===1&&!mutedByUser)setState("listening")}
  }
 }
@@ -1987,7 +2095,7 @@ async function startLiveSession(resume){
    if(liveWs===ws)liveWs=null;
    liveReady=false;stopAgentPlayback();
    diag.liveSession="closed "+e.code+(e.reason?" "+e.reason:"");renderDiag();if(wasReady)sendDiagnostics("session closed code "+e.code+" "+(e.reason||""),true);
-   if(!started||cfg.mode!=="gemini-live"||mutedByUser||document.hidden)return;
+   if(!started||cfg.mode!=="gemini-live"||mutedByUser||hiddenBlocks())return;
    if(!wasReady&&liveSetupLevel<5){
     /* setup rejected: drop ONE enhancement and retry same model/voice */
     liveSetupLevel++;
@@ -2003,23 +2111,23 @@ async function startLiveSession(resume){
     renderDiag();sendDiagnostics("setup rejected, next voice/model");setState("connecting");
     setTimeout(()=>startLiveSession(false),600);return;
    }
-   if(liveReconnects<5){
-    liveReconnects++;setState("connecting");
-    setTimeout(()=>startLiveSession(true),Math.min(8000,800*liveReconnects));
+   if(liveReconnects<8){
+    liveReconnects++;setState("connecting");hint("الاتصال وقع، بعيد الاتصال لوحدي (محاولة "+liveReconnects+")...");
+    setTimeout(()=>startLiveSession(true),expBackoff(liveReconnects));
    }else{
     setState("error");
     sendDiagnostics("session closed final code "+e.code);toast("الجلسة قفلت والسبب: code "+e.code+(e.reason?" — "+e.reason:"")+(e.code===1008?" (غالبًا إعداد أو صلاحية المفتاح)":e.code===1011?" (خطأ من سيرفر Google)":"")+". دوس على الذرات نعيد الاتصال، والسبب اتبعت لـ Muse في التشخيص.",16000);
    }
   };
   await startMicStreaming();
-  /* setup watchdog: no setupComplete in 12s = plain error + fallback model */
+  /* setup watchdog: no setupComplete in 8s = close + ladder/fallback */
   clearTimeout(liveSetupTimer);
   liveSetupTimer=setTimeout(()=>{
    if(liveWs===ws&&!liveReady){
     diag.error="Gemini Live setup timeout "+model+"/"+voice;renderDiag();
     try{ws.close(1000,"setup timeout")}catch(e){}
    }
-  },12000);
+  },8000);
   return true;
  }catch(e){
   diag.liveSession="failed";diag.error=String(e.message||e);renderDiag();setState("error");
@@ -2036,9 +2144,9 @@ function stopLiveSession(){
    Also proactively resume before the ~10min connection cap. */
 setInterval(()=>{
  if(cfg.mode!=="gemini-live"||!liveWs||liveWs.readyState!==1||mutedByUser)return;
- if(!speaking&&lastLiveActivity&&Date.now()-lastLiveActivity>90000){
+ if(!speaking&&lastLiveActivity&&Date.now()-lastLiveActivity>(IS_NATIVE?30*60000:90000)){
   mutedByUser=true;stopLiveSession();setState("muted");
-  hint("نمت عشان أحافظ على حصتك المجانية، دوس عليّ أكمل معاك");
+  hint(IS_NATIVE?"نمت بعد سكوت طويل عشان أحافظ على حصتك، دوس عليّ أكمل معاك":"نمت عشان أحافظ على حصتك المجانية، دوس عليّ أكمل معاك");
   toast("نامت بعد 90 ثانية سكوت عشان تحافظ على حصة Gemini المجانية. دوس عليها تصحى.");
   return;
  }
@@ -2054,7 +2162,7 @@ setInterval(()=>{
 
 /* ---------- Tap, typing, settings, init ---------- */
 async function onTap(){
- ensureAudio();keepAwake();startKeepAlive();unlocked=true;prefetchAck();
+ ensureAudio();keepAwake();startKeepAlive();unlocked=true;watchdogRestarts=0;watchdogNudgedAt=0;expectAudioSince=0;try{liveReconnects=0;agentReconnects=0}catch(e){}
  if(!started){
   started=true;mutedByUser=false;hint("");
   if(cfg.mode==="gemini-live"){startLiveSession();return}
@@ -2157,7 +2265,7 @@ $("loadVoices").onclick=async()=>{
 $("testVoice").onclick=async()=>{ensureAudio();started=true;unlocked=true;
  if(cfg.mode==="gemini-live"){$("settingsPanel").classList.remove("open");await startLiveSession();return}
  if(cfg.mode==="agents"){$("settingsPanel").classList.remove("open");await startAgentSession();return}
- await speak("هلا يا محمد... أنا معك الحين، بهدوء. صوتي ناعم وهادي، ووش تبغى نسوي؟")};
+ await speak("[اختبار صوت: قولي جملة سعودية قصيرة من عندك لمحمد]")};
 $("setupSave").onclick=()=>{
  keys.eleven=$("setupEleven").value.trim();keys.gemini=$("setupGemini").value.trim();keys.meta=$("setupMeta").value.trim();saveKeys();
  cfg.agentId=$("setupAgent").value.trim();cfg.mode="gemini-live";cfg.liveFix=true;
@@ -2167,15 +2275,16 @@ $("setupSave").onclick=()=>{
 $("setupSkip").onclick=()=>{cfg.setupDone=true;saveCfg();$("setupPanel").classList.remove("open")};
 setState("tap");
 if(!cfg.setupDone&&!keys.gemini)$("setupPanel").classList.add("open");
-/* native app: no service worker */
+if(!IS_NATIVE&&"serviceWorker" in navigator){let swReloaded=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!swReloaded){swReloaded=true;location.reload()}});navigator.serviceWorker.register("sw.js").then(r=>r.update()).catch(()=>{})}
 if(window.speechSynthesis)speechSynthesis.getVoices();
 renderDiag();
+if(IS_NATIVE){diag.path="native app (background-safe)";renderDiag()}
 const nb=$("notifBtn");if(nb)nb.onclick=async()=>{try{if(!("Notification" in window)){$("setMsg").textContent="المتصفح ده ما بيدعمش إشعارات الويب";return}const perm=await Notification.requestPermission();$("setMsg").textContent=perm==="granted"?"الإشعارات مفعلة ✓ أسئلة Muse هتوصلك وانت برا الصفحة":"الإشعارات ما اتفعلتش ("+perm+")، فعّلها من إعدادات المتصفح"}catch(e){$("setMsg").textContent="ما قدرتش أفعّل الإشعارات: "+e.message}};
 $("musicStop").onclick=()=>stopMusic();$("musicNext").onclick=()=>nextMusic();$("musicPlayBig").onclick=()=>{showBigPlay(false);try{ensureAudio();if(audioCtx)audioCtx.resume()}catch(e){}try{if(ytPlayer&&ytPlayer.playVideo){ytPlayer.playVideo();musicDiag("playing","big play tap")}else if(musicQuery)playMusic(musicQuery,true)}catch(e){if(musicQuery)playMusic(musicQuery,true)}};
 $("musicOpen").onclick=()=>{if(musicUrl)window.open(musicUrl,"_blank","noopener")};
 $("musicSel").onchange=e=>{cfg.musicService=e.target.value;prefs.platform=e.target.value;savePrefs();saveCfg()};
 $("musicPlaceSel").onchange=e=>{cfg.musicPlace=e.target.value;saveCfg();toast(cfg.musicPlace==="laptop"?"الأغاني والجهاز على اللابتوب عن طريق Muse":"الأغاني هتشتغل هنا في الصفحة",6000)};
-window.__mvTest={parseBrainDirective,playMusic,stopMusic,openSite,compileShape,SHAPES,FLUID_FORMS,fluidForm,cleanSpeech,chunksOf,CLIENT_TOOLS,AGENT_PROMPT,localTool,b64FromBytes,bytesFromB64,handleAgentEvent,buildLiveSetup,liveFunctionDeclarations,handleLiveEvent,LIVE_MODELS,bridgeList,bridgeCreate,bridgePoll,liveSpeak,answerGuard,renderBridgeStatus,get lastBridgePoll(){return lastBridgePoll},bridgeSendToClaude,bridgeRecordAnswer,announceBridge,announceBridgeReply,autoSendGuard,claudeIntent,musicIntent,siteIntent,appIntent,cleanTranscript,deviceGuard,playMusicRoute,laptopIntent,laptopDeviceRequest,isGenericMusic,prefsContext,get prefs(){return prefs},get pendingMusicAsk(){return pendingMusicAsk},set pendingMusicAsk(v){pendingMusicAsk=v},nextMusic,setMusicVolume,get musicState(){return musicState},fsRead,fsFields,get pendingBridge(){return pendingBridge},get liveSetupLevel(){return liveSetupLevel},set liveSetupLevel(v){liveSetupLevel=v},sendDiagnostics,PAGE_VERSION,flushBridgeQueue,get lastToolSendAt(){return lastToolSendAt},get playUnderruns(){return playUnderruns},micGate,get interruptCount(){return interruptCount},get bridgeReplyQueue(){return bridgeReplyQueue},drainBridgeReplyQueue,playAgentPcm,spokenDedupe,announceBridge,onPageHidden,onPageVisible,get hiddenCatchUp(){return hiddenCatchUp},get bridgeAnnounced(){return bridgeAnnounced}}; // unit-test hooks, no keys
+window.__mvTest={parseBrainDirective,playMusic,stopMusic,openSite,compileShape,SHAPES,FLUID_FORMS,fluidForm,cleanSpeech,chunksOf,CLIENT_TOOLS,AGENT_PROMPT,localTool,b64FromBytes,bytesFromB64,handleAgentEvent,buildLiveSetup,liveFunctionDeclarations,handleLiveEvent,LIVE_MODELS,bridgeList,bridgeCreate,bridgePoll,liveSpeak,answerGuard,renderBridgeStatus,get lastBridgePoll(){return lastBridgePoll},bridgeSendToClaude,bridgeRecordAnswer,announceBridge,announceBridgeReply,autoSendGuard,claudeIntent,musicIntent,siteIntent,appIntent,cleanTranscript,deviceGuard,playMusicRoute,laptopIntent,laptopDeviceRequest,isGenericMusic,prefsContext,get prefs(){return prefs},get pendingMusicAsk(){return pendingMusicAsk},set pendingMusicAsk(v){pendingMusicAsk=v},nextMusic,setMusicVolume,get musicState(){return musicState},fsRead,fsFields,get pendingBridge(){return pendingBridge},get liveSetupLevel(){return liveSetupLevel},set liveSetupLevel(v){liveSetupLevel=v},sendDiagnostics,PAGE_VERSION,flushBridgeQueue,get lastToolSendAt(){return lastToolSendAt},get playUnderruns(){return playUnderruns},micGate,get interruptCount(){return interruptCount},get bridgeReplyQueue(){return bridgeReplyQueue},drainBridgeReplyQueue,playAgentPcm,spokenDedupe,announceBridge,onPageHidden,onPageVisible,get hiddenCatchUp(){return hiddenCatchUp},get bridgeAnnounced(){return bridgeAnnounced},IS_NATIVE,hiddenBlocks,duckMusic,get ducked(){return ducked},forceRestartSession,expBackoff}; // unit-test hooks, no keys
 </script>
 </body>
 </html>

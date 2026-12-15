@@ -219,6 +219,12 @@ let diag={path:"Gemini Live native audio",mic:"—",sttMs:null,brainMs:null,ttsM
 function renderDiag(){diag.agentIdPresent=!!cfg.agentId;$("diag").textContent=`mode: ${cfg.mode} · duck: ${diag.duck||"off"}\nlive model: ${diag.liveModel} · voice ${diag.liveVoice}\nlive session: ${diag.liveSession}\nagent session: ${diag.agentSession}\nagent id: ${diag.agentIdPresent?"present":"missing"}\nhearing: ${diag.path}\nmic: ${diag.mic}\nfirst audio after speech: ${diag.firstAudioMs??"—"}ms\nlast event: ${diag.lastEvent}\nlegacy last turn: stt ${diag.sttMs??"—"}ms · brain ${diag.brainMs??"—"}ms · voice ${diag.ttsMs??"—"}ms · total ${diag.totalMs??"—"}ms${diag.error?"\nlast error: "+diag.error:""}`}
 let toastTimer=null;
 function toast(msg,ms=9000){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),ms)}
+/* Auto-update notices from the Mac app (electron-updater). */
+try{if(NATIVE&&typeof NATIVE.onUpdate==="function")NATIVE.onUpdate(u=>{
+ if(!u)return;
+ if(u.status==="available")toast("في تحديث جديد بيتنزل دلوقتي، هيتثبت لما تقفل وتفتح التطبيق",12000);
+ else if(u.status==="downloaded")toast("التحديث جاهز ✓ اقفل التطبيق وافتحه عشان يتثبت",15000);
+});}catch(e){}
 const STATUS={idle:"Ready",connecting:"Connecting",listening:"Listening",thinking:"Thinking",speaking:"Speaking",interrupted:"Interrupted",muted:"Muted",error:"Disconnected",tap:"Tap once",blocked:"Mic blocked"};
 let statusTimer=null;
 function setState(s){if(s!==state){stateChangedAt=Date.now();if(s==="thinking"){thinkingSince=Date.now();if(!expectAudioSince)expectAudioSince=Date.now();watchdogNudgedAt=0}if(s==="listening"||s==="speaking")expectAudioSince=s==="speaking"?0:expectAudioSince}state=s;duckForState(s);const word=STATUS[s]||s;const el=$("status");clearInterval(statusTimer);let i=0;

@@ -10,5 +10,8 @@ contextBridge.exposeInMainWorld('nativeDevice', {
   duck: (on) => ipcRenderer.invoke('device:duck', { on }),
   notify: (title, body) => ipcRenderer.invoke('device:notify', { title, body }),
   setAutoLaunch: (on) => ipcRenderer.invoke('device:setAutoLaunch', { on }),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdate: (cb) => ipcRenderer.on('update:status', (e,info) => { try{cb(info);}catch(err){} }),
   onWake: (cb) => ipcRenderer.on('device:wake', () => { try{cb();}catch(e){} }),
 });

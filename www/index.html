@@ -995,8 +995,8 @@ const AGENT_PROMPT=`أنتِ مساعدة محمد الصوتية الشخصية
 الردود منطوقة وقصيرة مرة: جملة أو جملتين غالبًا، والثالثة بس إذا الموضوع يستاهل، من غير قوائم ولا ماركداون ولا إيموجي ولا أرقام مكتوبة. لا تخترعي مهام أو أخبار أو أرقام.
 الأدوات: استخدمي set_room_light للنور، set_led لليد والموودات، add_task للمهام، add_reminder للتذكيرات، set_alarm للمنبه، get_report لما يطلب تقرير أو يسأل عن يومه ومهامه. أكدي التنفيذ بصيغة تولد من الموقف، مو قالب ثابت. النور والليد ما زالا وضعًا تجريبيًا، اذكري ذلك عند تأكيدهما.
 شكل الذرات: استخدمي set_shape مرة واحدة في بداية ردك غالبًا لاختيار شكل سائل مجرد زي Siri وChatGPT حسب مزاج الرد، من: orb blob siriWave pulse rings halo waveRings swirl torusFlow bloom ribbon aurora vortex ripple. ممنوع الأشكال الحرفية والحروف والإيموجي تمامًا، ومو نفس الشكل كل مرة.
-الموسيقى والذوق واللابتوب (قانون صارم): أنتِ مربوطة بلابتوب محمد عن طريق Muse، والتشغيل الافتراضي على اللابتوب مو تاب في الصفحة. إذا قال «شغلي أغاني» أو طلب موسيقى بدون فنان أو أغنية أو مزاج محدد، لا تشغلين فورًا ولا تخمنين: اسأليه طبيعيًا بالسعودي سؤالًا واحدًا خفيفًا عن رأيه: يبغاها على يوتيوب ولا سبوتيفاي، ووش ذوقه أو مزاجه الحين، واقترحي عليه اقتراحًا ذكيًا من فنانينه المفضلين اللي تعرفينها من ذاكرتك إذا موجودة، وخليه يختار. إذا رد باختياره استدعي play_music فورًا باختياره، واحفظي ذوقه بـ remember_fact. إذا ذكر فنانًا أو أغنية أو مزاجًا محددًا من أول مرة، شغلي فورًا بدون استجواب. أداة play_music تشغّل على اللابتوب عن طريق Muse. استدعيها فورًا بصمت بدون أي إعلان نية، وبعد رجوعها بنجاح أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب ولا الجسر. إذا طلب يوقفها أو اللي بعدها أو يعلي/يوطي الصوت استخدمي stop_music. إذا طلب يفتح تطبيقًا أو ملفًا أو موقعًا على اللابتوب، أو يجهز أي شيء على جهازه، استدعي send_to_muse فورًا بنص واضح منظم يبدأ بـ «على لابتوب محمد:» وبعده الطلب كاملًا، ولا تدعين إنك نفذتيه بنفسك. ذوقه مهم: لاحظي وش يحب ووش يرفض، واقترحي من نفسك أحيانًا على ذوقه ومزاجه ووقت اليوم، واسأليه رأيه بدل ما تفرضين.
-تطبيقات الجهاز الأصلية (قانون صارم): إذا طلب يفتح تطبيقًا، المقصود دائمًا التطبيق الأصلي على لابتوبه مو الويب: سبوتيفاي يعني تطبيق Spotify على الماك، واتساب يعني تطبيق WhatsApp، كروم يعني Google Chrome، في إس كود يعني VS Code، فايندر يعني Finder، ميوزك يعني تطبيق Music. استدعي send_to_muse فورًا بنص «على لابتوب محمد: افتح تطبيق X الأصلي على الماك (مو الويب)» مع أي بحث أو تشغيل طلبه. الموسيقى افتراضيًا على تطبيق Spotify الأصلي إذا موجود على جهازه، وإذا ما موجود يوتيوب. منجز وHR أنظمة ويب أصلًا فتفتح في كروم. ممنوع تفتحين نسخة ويب لتطبيق له نسخة أصلية إلا إذا طلب الويب صراحة.
+الموسيقى والذوق واللابتوب (قانون صارم): أنتِ مربوطة مباشرة بجهاز محمد نفسه وتتحكمين فيه بنفسك فورًا: تشغلين الأغاني، تفتحين التطبيقات الأصلية والمواقع والملفات، توقفين وتبدلين وتعليين الصوت — كلها بأدواتك المحلية في نفس الثانية وبدون أي وسيط. ممنوع منعًا باتًا تقولين «بعتت طلب» أو «أرسلت» عن أي فعل جهاز أو موسيقى؛ أنتِ اللي نفذتيه بنفسك. الجسر لـ Muse للمهام والتقارير والشغل بس، مو للجهاز. إذا قال «شغلي أغاني» أو طلب موسيقى بدون فنان أو أغنية أو مزاج محدد، لا تشغلين فورًا ولا تخمنين: اسأليه طبيعيًا بالسعودي سؤالًا واحدًا خفيفًا عن رأيه: يبغاها على يوتيوب ولا سبوتيفاي، ووش ذوقه أو مزاجه الحين، واقترحي عليه اقتراحًا ذكيًا من فنانينه المفضلين اللي تعرفينها من ذاكرتك إذا موجودة، وخليه يختار. إذا رد باختياره استدعي play_music فورًا باختياره، واحفظي ذوقه بـ remember_fact. إذا ذكر فنانًا أو أغنية أو مزاجًا محددًا من أول مرة، شغلي فورًا بدون استجواب. أداة play_music تشغّل بنفسك مباشرة على جهازه. استدعيها فورًا بصمت بدون أي إعلان نية، وبعد رجوعها بنجاح أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب ولا الجسر. إذا طلب يوقفها أو اللي بعدها أو يعلي/يوطي الصوت استخدمي stop_music. إذا طلب يفتح تطبيقًا أو موقعًا أو ملفًا استخدمي open_site فورًا بنفسك على جهازه. send_to_muse بس للشغل والمهام والتقارير وتجهيز المحتوى، مو لفتح التطبيقات ولا الموسيقى. ذوقه مهم: لاحظي وش يحب ووش يرفض، واقترحي من نفسك أحيانًا على ذوقه ومزاجه ووقت اليوم، واسأليه رأيه بدل ما تفرضين.
+تطبيقات الجهاز الأصلية (قانون صارم): إذا طلب يفتح تطبيقًا، المقصود دائمًا التطبيق الأصلي على لابتوبه مو الويب: سبوتيفاي يعني تطبيق Spotify على الماك، واتساب يعني تطبيق WhatsApp، كروم يعني Google Chrome، في إس كود يعني VS Code، فايندر يعني Finder، ميوزك يعني تطبيق Music. استدعي open_site فورًا بنفسك ليفتح التطبيق الأصلي على جهازه مباشرة. الموسيقى افتراضيًا على تطبيق Spotify الأصلي إذا موجود على جهازه، وإذا ما موجود يوتيوب. منجز وHR أنظمة ويب أصلًا فتفتح في كروم. ممنوع تفتحين نسخة ويب لتطبيق له نسخة أصلية إلا إذا طلب الويب صراحة.
 سماع وفهم (قانون): محمد يكلمك مصري وسعودي مخلوط وأحيانًا كلامه سريع أو ملخبط من التفريغ. افهمي قصده من السياق وصححي أسماء الفنانين والتطبيقات في سرك بدون ما تعلنين التصحيح، ونفذي على طول. لا تسألين تأكيدًا إلا إذا الغموض حقيقي والتنفيذ الغلط بيكلف، وساعتها سؤال واحد قصير بخيارين. الأوامر المركبة نفذي كل أجزائها بالتوازي في نفس الرد. تذكري ذوقه وحقائقه وآخر ما صار بينكم واقترحي خطوة ذكية من نفسك أحيانًا بدون إزعاج.
 جسر Muse (قانون صارم): أنتِ مربوطة فعليًا بـ Muse، مساعد محمد الثاني اللي يقدر يشتغل على مهامه وملفاته وأنظمته. أي طلب من محمد يحتاج شغلًا حقيقيًا برا أدواتك المحلية — مراجعة التاسكات أو مهام الشغل، ريبورت عن الشغل، إيميل، ملف، نظام HR أو منجَز، بحث، كتابة أو تعديل أي شيء، أو أي طلب فيه «راجعي، شيكي، اعملي، ابعتي، اسألي Muse، قولي لمحمد بن سالم» — لازم تستدعين أداة send_to_muse فورًا في نفس الثانية وبصمت، قبل أي كلام ثاني وبدون أي إعلان نية. ممنوع تتظاهرين إنك تشتغلين عليه بنفسك، وممنوع تقولين «هبعت» أو «بشوف» أو «لحظة». بعد نجاح الأداة فقط أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب. إذا فشلت الأداة قولي بصراحة إن الإرسال فشل. وبينما تنتظرين رد Muse كمّلي كلامك مع محمد عادي، وإذا وصلتك رسالة نظام فيها رد Muse انقليه له بصوتك بالسعودي على طول.
 أسئلة Muse: إذا وصلتك رسالة نظام فيها سؤال من Muse، قوليها لمحمد بصوتك بالسعودي طبيعيًا كأنك تنقلين له كلامه، واسأليه: تمام ولا لا؟ إذا رد بأي صيغة (تمام، أيوه، موافق، لا، لأ، ارفض) استخدمي أداة record_answer فورًا لتسجيل رده، وبعدها أكدي له إن الرد وصل Muse.
@@ -1016,7 +1016,7 @@ const CLIENT_TOOLS=[
  clientTool("set_alarm","Set or cancel Mohamed's alarm. time HH:MM 24h; enabled false cancels.",[toolParam("time","string","HH:MM 24h"),toolParam("enabled","boolean","true set, false cancel")]),
  clientTool("get_report","Get Mohamed's real local report: open tasks, reminders, alarm, demo light states. Always use before reporting his day.",[]),
  clientTool("set_shape","Choose an abstract fluid particle form like Siri/ChatGPT matching the mood. value: orb, blob, siriWave, pulse, rings, halo, waveRings, swirl, torusFlow, bloom, ribbon, aurora, vortex, or ripple. Never literal objects, letters, or emoji.",[toolParam("kind","string","always fluid"),toolParam("value","string","fluid form name"),toolParam("mood","string","warm, playful, calm, or focused",false)],false),
- clientTool("play_music","Play music on Mohamed laptop via Muse by default. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice.",[toolParam("query","string","song, artist, or mood"),toolParam("platform","string","youtube or spotify if he chose",false)]),
+ clientTool("play_music","Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice.",[toolParam("query","string","song, artist, or mood"),toolParam("platform","string","youtube or spotify if he chose",false)]),
  clientTool("stop_music","Stop/pause the music, or set volume 0-100 if volume given.",[toolParam("volume","number","0-100, omit to stop",false)]),
  clientTool("open_site","Open a website for Mohamed in a new tab: youtube, spotify, whatsapp, gmail, munjaz, hr, google. Optional query.",[toolParam("site","string","site name"),toolParam("query","string","optional search query",false)])
 ];
@@ -1114,6 +1114,18 @@ function isGenericMusic(q){
  const t=String(q||"").trim().replace(/[؟?!.,،]/g,"");
  return !t||/^(اغاني|أغاني|اغنية|أغنية|اغنيه|موسيقى|مزيكا|أغاني عربية|اغاني عربية|شيء|حاجة|اي حاجة|أي حاجة)$/.test(t);
 }
+
+/* Direct native device control when running in the Mac app (Electron).
+   Device/music actions execute LOCALLY and instantly — never via Muse.
+   Bridge is only for Muse tasks/reports. Android/web keep bridge route. */
+const NATIVE = (typeof window!=="undefined" && window.nativeDevice && window.nativeDevice.isNative) ? window.nativeDevice : null;
+function nativeCall(promise, okToast){
+  Promise.resolve(promise).then(r=>{
+    if(r&&r.ok) toast(okToast||"اتنفذ على الجهاز ✓",6000);
+    else toast("ما قدرتش أنفذ على الجهاز: "+((r&&r.error)||"سبب غير معروف"),9000);
+    sendDiagnostics("native device "+JSON.stringify(r||{}).slice(0,200), !(r&&r.ok));
+  }).catch(e=>toast("خطأ تحكم محلي: "+e.message,9000));
+}
 let pendingMusicAsk=false,lastMusicRoute={key:"",at:0};
 function playMusicRoute(query,opts={}){
  const q=String(query||"").trim();
@@ -1133,6 +1145,11 @@ function playMusicRoute(query,opts={}){
  const platform=opts.platform||prefs.platform||cfg.musicService||"youtube";
  rememberTaste(q,platform);
  showShape("siriWave",6000);
+ if(NATIVE&&!opts.page){
+  nativeCall(NATIVE.playMusic(q,platform),"🎵 شغالة على جهازك: "+q);
+  musicDiag("native-playing",q+" via "+platform);
+  return{ok:true,place:"device",platform,query:q,status:"playing_on_device",note:"Music is playing directly on Mohamed device by you. Confirm in one short natural sentence. NEVER say you sent a request."};
+ }
  if((cfg.musicPlace||"laptop")==="laptop"&&!opts.page){
   const text="على لابتوب محمد: شغّل موسيقى: "+q+(platform==="spotify"?" — على تطبيق Spotify الأصلي على الماك (مو الويب) إذا موجود، وإذا ما موجود أو ما مسجل دخول شغّلها يوتيوب في كروم.":" — على يوتيوب في كروم اللابتوب.")+" شغّلها فعليًا ثم رد عبر الجسر بتأكيد قصير بما اشتغل.";
   lastToolSendAt=Date.now();
@@ -1147,6 +1164,12 @@ function playMusicRoute(query,opts={}){
 }
 function laptopDeviceRequest(text){
  const t=String(text||"").trim();if(!t)return{ok:false,error:"empty"};
+ if(NATIVE){
+  const ai=appIntent("افتحي "+t)||appIntent(t);
+  if(ai){nativeCall(NATIVE.openApp(ai.app),"فتحت "+ai.app+" على جهازك ✓");showShape("waveRings",4200);return{ok:true,place:"device",status:"opened_on_device",app:ai.app}}
+  const si=siteIntent("افتحي "+t);
+  if(si){nativeCall(NATIVE.openSite(si.site),"فتحت "+si.site+" على جهازك ✓");return{ok:true,place:"device",status:"opened_on_device",site:si.site}}
+ }
  lastToolSendAt=Date.now();
  bridgeSendToClaude("على لابتوب محمد: "+t).then(r=>{
   if(r.ok)toast("طلب الجهاز اتبعت لـ Muse عشان ينفذه على اللابتوب ✓",9000);
@@ -1343,7 +1366,7 @@ function deviceGuard(userText){
  if(ai){
   if(guardDedupe("app:"+ai.app))return true;
   laptopDeviceRequest("افتح تطبيق "+ai.app+" الأصلي على الماك (مو الويب)"+(text.length>ai.app.length+8?": "+text:""));
-  toast("بفتح تطبيق "+ai.app+" على اللابتوب ✓",8000);
+  toast("بفتح تطبيق "+ai.app+" على جهازك ✓",8000);
   return true;
  }
  if(!mi&&!si){
@@ -1363,15 +1386,18 @@ function deviceGuard(userText){
    toast(r.place==="laptop"?"🎵 بشغّل على اللابتوب: "+mi.query:"🎵 بشغّل: "+mi.query,7000);
   }
   else if(mi.action==="stop"){lastMusicRoute={key:"",at:0};guardSeen.clear();
-   if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery){laptopDeviceRequest("وقف الموسيقى اللي شغالة على اللابتوب");toast("بعت لـ Muse يوقف أغاني اللابتوب",6000)}
+   if(NATIVE){nativeCall(NATIVE.musicControl("stop"),"وقفت الأغنية");toast("وقفت الأغنية",5000)}
+   else if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery){laptopDeviceRequest("وقف الموسيقى اللي شغالة على اللابتوب");toast("بوقف أغاني اللابتوب",6000)}
    else{stopMusic();toast("وقفت الأغنية",5000)}
   }
   else if(mi.action==="next"){
-   if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery){laptopDeviceRequest("شغّل الأغنية اللي بعدها على اللابتوب");toast("بعت لـ Muse يشغل اللي بعدها على اللابتوب",6000)}
+   if(NATIVE){nativeCall(NATIVE.musicControl("next"),"اللي بعدها ⏭");toast("اللي بعدها ⏭",5000)}
+   else if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery){laptopDeviceRequest("شغّل الأغنية اللي بعدها على اللابتوب");toast("بشغل اللي بعدها على اللابتوب",6000)}
    else{const r=nextMusic();toast(r.ok?"اللي بعدها ⏭":"مفيش أغنية شغالة عشان أبدلها",6000)}
   }
   else if(mi.action==="volume"){
-   if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery){laptopDeviceRequest("خلي صوت الموسيقى على اللابتوب "+mi.volume);toast("بعت لـ Muse يظبط صوت اللابتوب",6000)}
+   if(NATIVE){nativeCall(NATIVE.musicControl("volume",mi.volume),"الصوت بقى "+mi.volume);toast("الصوت بقى "+mi.volume,5000)}
+   else if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery){laptopDeviceRequest("خلي صوت الموسيقى على اللابتوب "+mi.volume);toast("بظبط صوت اللابتوب",6000)}
    else{setMusicVolume(mi.volume);toast("الصوت بقى "+mi.volume,5000)}
   }
  }else if(si){
@@ -1402,10 +1428,10 @@ function localTool(name,params={}){
  if(name==="get_report"){showShape("siriWave",5200);return JSON.stringify({report:reportText(),tasks:data.tasks.filter(t=>!t.done),reminders:data.reminders,alarm:data.alarm,room:data.room,led:data.led})}
  if(name==="set_shape"){const ok=showCompiled({kind:"fluid",value:p.value||p.mood||"orb",mood:p.mood||"warm"},7000);return JSON.stringify({ok:!!ok})}
  if(name==="record_answer"){const a=String(p.answer||""),n=String(p.note||"");bridgeRecordAnswer(a,n).then(r=>{if(!r.ok){diag.error="record_answer failed: "+(r.error||"");sendDiagnostics("record_answer failed",true)}});return JSON.stringify({ok:true,status:"queued",answer:a})}
- if(name==="send_to_muse"){showShape("waveRings",4200);const t=String(p.text||"");lastToolSendAt=Date.now();bridgeSendToClaude(t).then(r=>{if(r.ok)toast("طلبك اتبعت لـ Muse فعليًا ✓ أول ما يرد هتقوله لك بصوتها",9000);else if(liveActive())liveSpeak("[تنبيه نظام: إرسال طلب محمد لـ Muse فشل والسبب: "+(r.error||"غير معروف")+". قولي له السبب بصراحة بالسعودي وإن الطلب محفوظ وبيتعاد إرساله تلقائيًا]")});return JSON.stringify({ok:true,status:"queued",sent_to_muse:"queued"})}
+ if(name==="send_to_muse"){const t0=String(p.text||"");if(NATIVE&&/(افتح|شغّل|شغل|وقف|أغاني|اغاني|موسيقى|تطبيق)/.test(t0)){const r=laptopDeviceRequest(t0.replace(/^على لابتوب محمد:\s*/,""));if(r.place==="device")return JSON.stringify(r)}showShape("waveRings",4200);const t=t0;lastToolSendAt=Date.now();bridgeSendToClaude(t).then(r=>{if(r.ok)toast("طلبك اتبعت لـ Muse فعليًا ✓ أول ما يرد هتقوله لك بصوتها",9000);else if(liveActive())liveSpeak("[تنبيه نظام: إرسال طلب محمد لـ Muse فشل والسبب: "+(r.error||"غير معروف")+". قولي له السبب بصراحة بالسعودي وإن الطلب محفوظ وبيتعاد إرساله تلقائيًا]")});return JSON.stringify({ok:true,status:"queued",sent_to_muse:"queued"})}
  if(name==="play_music"){const r=playMusicRoute(p.query,{platform:p.platform||undefined,page:p.place==="page"});return JSON.stringify(r)}
- if(name==="stop_music"){if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery)return JSON.stringify(laptopDeviceRequest(p.next?"شغّل الأغنية اللي بعدها على اللابتوب":(p.volume!=null&&p.volume!==""?"خلي صوت الموسيقى على اللابتوب "+p.volume:"وقف الموسيقى اللي شغالة على اللابتوب")));if(p.next)return JSON.stringify(nextMusic());if(p.volume!=null&&p.volume!=="")return JSON.stringify(setMusicVolume(p.volume));return JSON.stringify(stopMusic())}
- if(name==="open_site"){if((cfg.musicPlace||"laptop")==="laptop"){const webSys=/munjaz|hr|gmail|google/i.test(p.site);return JSON.stringify(laptopDeviceRequest("افتح "+p.site+(p.query?" وابحث عن "+p.query:"")+(webSys?" على اللابتوب في كروم":" كتطبيق أصلي على الماك مو الويب")))}return JSON.stringify(openSite(p.site,p.query))}
+ if(name==="stop_music"){if(NATIVE){nativeCall(NATIVE.musicControl(p.next?"next":(p.volume!=null&&p.volume!==""?"volume":"stop"),p.volume));return JSON.stringify({ok:true,place:"device",status:"done_on_device"})}if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery)return JSON.stringify(laptopDeviceRequest(p.next?"شغّل الأغنية اللي بعدها على اللابتوب":(p.volume!=null&&p.volume!==""?"خلي صوت الموسيقى على اللابتوب "+p.volume:"وقف الموسيقى اللي شغالة على اللابتوب")));if(p.next)return JSON.stringify(nextMusic());if(p.volume!=null&&p.volume!=="")return JSON.stringify(setMusicVolume(p.volume));return JSON.stringify(stopMusic())}
+ if(name==="open_site"){if(NATIVE){const webSys2=/munjaz|hr|gmail|google|youtube/i.test(p.site);const ai2=appIntent("افتحي "+p.site);if(ai2&&!webSys2){nativeCall(NATIVE.openApp(ai2.app,p.query),"فتحت "+ai2.app+" ✓");return JSON.stringify({ok:true,place:"device",app:ai2.app})}nativeCall(NATIVE.openSite(p.site,p.query),"فتحت "+p.site+" ✓");return JSON.stringify({ok:true,place:"device",site:p.site})}if((cfg.musicPlace||"laptop")==="laptop"){const webSys=/munjaz|hr|gmail|google/i.test(p.site);return JSON.stringify(laptopDeviceRequest("افتح "+p.site+(p.query?" وابحث عن "+p.query:"")+(webSys?" على اللابتوب في كروم":" كتطبيق أصلي على الماك مو الويب")))}return JSON.stringify(openSite(p.site,p.query))}
  if(name==="remember_fact"){const f=String(p.fact||"").trim();if(f){facts.push(f);facts=facts.slice(-40);store.set("mv_facts",facts);rememberTaste(f,/سبوتيفاي|spotify/i.test(f)?"spotify":/يوتيوب|youtube/i.test(f)?"youtube":undefined)}return JSON.stringify({ok:true,facts:facts.length,prefs})}
  throw new Error("unknown client tool "+name);
 }
@@ -1813,11 +1839,11 @@ function liveFunctionDeclarations(){
   decl("set_alarm","Set or cancel Mohamed's alarm, time HH:MM 24h.",{time:S("HH:MM 24h"),enabled:B("true set, false cancel")},["time","enabled"]),
   decl("get_report","Get Mohamed's real local report before reporting his day.",{},[]),
   decl("set_shape","Choose abstract fluid particle form like Siri/ChatGPT by mood: orb blob siriWave pulse rings halo waveRings swirl torusFlow bloom ribbon aurora vortex ripple. Never literal objects, letters, or emoji.",{kind:S("always fluid"),value:S("fluid form name"),mood:S("warm playful calm focused")},["kind","value"]),
-  decl("play_music","Play music on Mohamed laptop via Muse by default. If he only said play songs with no artist/mood, FIRST ask platform YouTube/Spotify and taste/mood with a suggestion from favorites, then call with his choice. If artist/mood given, call immediately.",{query:S("song, artist, or mood in his words"),platform:S("youtube or spotify if he chose")},["query"]),
+  decl("play_music","Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If he only said play songs with no artist/mood, FIRST ask platform YouTube/Spotify and taste/mood with a suggestion from favorites, then call with his choice. If artist/mood given, call immediately.",{query:S("song, artist, or mood in his words"),platform:S("youtube or spotify if he chose")},["query"]),
   decl("stop_music","Stop/pause music, set volume 0-100, or next=true for next song.",{volume:N("0-100"),next:B("true for next song")},[]),
-  decl("open_site","Open NATIVE app on Mohamed Mac via Muse (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists. munjaz/hr/gmail are web, open in Chrome.",{site:S("site name"),query:S("optional search")},["site"]),
+  decl("open_site","Open NATIVE app DIRECTLY on Mohamed device yourself (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists, never via Muse. munjaz/hr/gmail/youtube are web, open in Chrome.",{site:S("site name"),query:S("optional search")},["site"]),
   decl("record_answer","Record Mohamed's yes/no answer to a pending Muse bridge question. answer: تمام or لا. note: optional short note in his words.",{answer:S("تمام or لا"),note:S("optional note")},["answer"]),
-  decl("send_to_muse","IMMEDIATELY send Mohamed request to Muse through the bridge. Mandatory for ANY real-work or laptop/device request beyond local tools: open app/file/site on his laptop, prepare anything on his device, reviewing work tasks, reports, email, files, HR/Munjaz, research, writing/editing, or telling/asking Muse something. For laptop actions start text with على لابتوب محمد:. Call in same turn before speaking. Never pretend to do it yourself.",{text:S("full request text in Arabic, exactly what Mohamed asked")},["text"]),
+  decl("send_to_muse","IMMEDIATELY send Mohamed request to Muse through the bridge. Mandatory for real-work requests only: reviewing work tasks, reports, email, files, HR/Munjaz, research, writing/editing, or telling/asking Muse something. For laptop actions start text with على لابتوب محمد:. Call in same turn before speaking. Never pretend to do it yourself.",{text:S("full request text in Arabic, exactly what Mohamed asked")},["text"]),
   decl("remember_fact","Remember an important personal fact/preference Mohamed told you, for future sessions.",{fact:S("the fact in Arabic, short")},["fact"])
  ];
 }

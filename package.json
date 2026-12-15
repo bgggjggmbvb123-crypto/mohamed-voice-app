@@ -16,7 +16,8 @@
     "appId": "com.mohamed.voiceassistant",
     "productName": "Mohamed Voice Assistant",
     "files": ["electron/**", "www/**", "package.json"],
-    "mac": { "category": "public.app-category.productivity", "target": ["dmg", "zip"],
+    "afterPack": "scripts/after-pack.js",
+    "mac": { "category": "public.app-category.productivity", "target": ["dmg", "zip"], "identity": null, "hardenedRuntime": false, "gatekeeperAssess": false,
       "extendInfo": { "NSMicrophoneUsageDescription": "المساعد يحتاج المايك عشان يسمعك ويرد عليك صوت" } },
     "dmg": { "title": "Mohamed Voice Assistant" }
   }

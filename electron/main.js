@@ -1,8 +1,9 @@
-const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, globalShortcut, powerSaveBlocker, Notification } = require('electron');
+const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, globalShortcut, powerSaveBlocker, Notification, dialog } = require('electron');
+const { SelfUpdater } = require('./updater');
 const { execFile, execFileSync } = require('child_process');
 const path = require('path');
 let win, tray, quitting = false, updateReady=false;
-let autoUpdater=null; try{ autoUpdater=require('electron-updater').autoUpdater; }catch(e){}
+let updater=null;
 function createWindow() {
   win = new BrowserWindow({
     width: 900, height: 900, backgroundColor: '#070a12', title: 'مساعد محمد الصوتي',
@@ -170,21 +171,36 @@ function restoreDuckSync(){
   }
 }
 function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webContents.send('update:status',{status,version:info&&info.version||'',message:info&&info.message||''}); }catch(e){} }
+function refreshTrayMenu(){
+  if(!tray) return;
+  refreshTrayMenu();
+}
+function installUpdateNow(){
+  if(!updater) return {ok:false,error:'updater unavailable'};
+  const r=updater.install();
+  if(r.ok){ quitting=true; setTimeout(()=>app.quit(),300); }
+  else { try{ dialog.showErrorBox('التحديث', 'ما قدرناش نثبت التحديث: '+r.error); }catch(e){} }
+  return r;
+}
 function setupAutoUpdate(){
-  if(!autoUpdater||!app.isPackaged) return;
-  autoUpdater.autoDownload=true;
-  autoUpdater.autoInstallOnAppQuit=true;
-  autoUpdater.on('update-available',info=>{ sendUpdate('available',info); try{new Notification({title:'في تحديث جديد للمساعد',body:'بيتنزل دلوقتي وهيتثبت لما تقفل وتفتح التطبيق'}).show();}catch(e){} });
-  autoUpdater.on('update-downloaded',info=>{ updateReady=true; sendUpdate('downloaded',info); try{new Notification({title:'التحديث جاهز',body:'اقفل التطبيق وافتحه، أو اختار تثبيت التحديث من أيقونة شريط القوائم'}).show();}catch(e){} });
-  autoUpdater.on('update-not-available',info=>sendUpdate('current',info));
-  autoUpdater.on('error',err=>sendUpdate('error',{message:String(err&&err.message||err)}));
-  const check=()=>{ try{ const r=autoUpdater.checkForUpdates(); if(r&&r.catch)r.catch(()=>{}); }catch(e){} };
-  setTimeout(check,8000);
-  setInterval(check,60*60*1000);
+  if(process.platform!=='darwin'||!app.isPackaged) return;
+  updater=new SelfUpdater({ app, onStatus:(status,info)=>{
+    sendUpdate(status,info);
+    if(status==='available'){ try{new Notification({title:'في تحديث جديد للمساعد',body:'بيتنزل دلوقتي'}).show();}catch(e){} }
+    if(status==='downloaded'){
+      updateReady=true; refreshTrayMenu();
+      try{new Notification({title:'التحديث جاهز',body:'دوس تثبيت وهيتثبت ويفتح لوحده'}).show();}catch(e){}
+      dialog.showMessageBox(win,{type:'info',title:'تحديث المساعد',message:'التحديث '+(info.version||'')+' جاهز',detail:'هيتثبت ويعيد فتح التطبيق لوحده، إعداداتك محفوظة.',buttons:['ثبّت دلوقتي','بعدين'],defaultId:0,cancelId:1})
+        .then(r=>{ if(r.response===0) installUpdateNow(); }).catch(()=>{});
+    }
+  }});
+  updater.cleanupBackup();
+  setTimeout(()=>updater.check(),8000);
+  setInterval(()=>updater.check(),60*60*1000);
 }
 function registerDeviceIpc(){
-  ipcMain.handle('update:check',async()=>{ if(!autoUpdater||!app.isPackaged) return {ok:false,error:'dev build'}; try{ await autoUpdater.checkForUpdates(); return {ok:true}; }catch(e){ return {ok:false,error:String(e&&e.message||e)}; } });
-  ipcMain.handle('update:install',()=>{ if(autoUpdater&&updateReady){ quitting=true; autoUpdater.quitAndInstall(); return {ok:true}; } return {ok:false,error:'no update downloaded yet'}; });
+  ipcMain.handle('update:check',async()=>{ if(!updater) return {ok:false,error:'dev build'}; return updater.check(); });
+  ipcMain.handle('update:install',()=>installUpdateNow());
   ipcMain.handle('device:duck',(e,a)=>duck(!!(a&&a.on)));
   ipcMain.handle('device:notify',(e,a)=>{ try{ new Notification({title:String(a&&a.title||'مساعد محمد'),body:String(a&&a.body||'')}).show(); return {ok:true}; }catch(err){ return {ok:false,error:String(err)}; } });
   ipcMain.handle('device:setAutoLaunch',(e,a)=>{ app.setLoginItemSettings({openAtLogin:!!(a&&a.on),openAsHidden:true}); return {ok:true}; });
@@ -221,13 +237,7 @@ app.whenReady().then(() => {
   const icon = nativeImage.createFromPath(path.join(__dirname, '..', 'www', 'icons', 'icon-192.png'));
   tray = new Tray(icon.resize({ width: 18, height: 18 }));
   tray.setToolTip('مساعد محمد');
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'إظهار المساعد', click: () => { win.show(); win.focus(); win.webContents.send('device:wake'); } },
-    { label: 'تشغيل عند تسجيل الدخول', type:'checkbox', checked: app.getLoginItemSettings().openAtLogin, click:(item)=>app.setLoginItemSettings({openAtLogin:item.checked,openAsHidden:true}) },
-    { label: 'فحص التحديثات', click: () => { if(autoUpdater&&app.isPackaged) autoUpdater.checkForUpdates().catch(()=>{}); } },
-    { label: 'تثبيت التحديث وإعادة التشغيل', enabled: updateReady, click: () => { if(autoUpdater&&updateReady){ quitting=true; autoUpdater.quitAndInstall(); } } },
-    { label: 'خروج', click: () => { quitting = true; app.quit(); } }
-  ]));
+  refreshTrayMenu();
   tray.on('click', () => { win.show(); win.focus(); win.webContents.send('device:wake'); });
   app.on('activate', () => { win.show(); });
 });

@@ -249,8 +249,8 @@ function toast(msg,ms=9000){const t=$("toast");t.textContent=msg;t.classList.add
 /* Auto-update notices from the Mac app (electron-updater). */
 try{if(NATIVE&&typeof NATIVE.onUpdate==="function")NATIVE.onUpdate(u=>{
  if(!u)return;
- if(u.status==="available")toast("في تحديث جديد بيتنزل دلوقتي، هيتثبت لما تقفل وتفتح التطبيق",12000);
- else if(u.status==="downloaded")toast("التحديث جاهز ✓ اقفل التطبيق وافتحه عشان يتثبت",15000);
+ if(u.status==="available")toast("في تحديث جديد بيتنزل دلوقتي",12000);
+ else if(u.status==="downloaded")toast("التحديث جاهز ✓ دوس «ثبّت دلوقتي» وهيتثبت ويفتح لوحده",15000);
 });}catch(e){}
 const STATUS={idle:"Ready",connecting:"Connecting",listening:"Listening",thinking:"Thinking",speaking:"Speaking",interrupted:"Interrupted",muted:"Muted",error:"Disconnected",tap:"Tap once",blocked:"Mic blocked"};
 let statusTimer=null;

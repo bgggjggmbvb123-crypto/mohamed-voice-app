@@ -14,52 +14,74 @@
 <link rel="icon" href="icons/icon-192.png">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:#070a12;color:#eef2ff;font-family:-apple-system,"Segoe UI",Tahoma,Arial,sans-serif}
-#glow{position:fixed;inset:0;background:radial-gradient(circle at 50% 46%,rgba(90,120,255,.16),transparent 55%);transition:background 1.2s;pointer-events:none}
-#stage{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:8px;padding-bottom:calc(env(safe-area-inset-bottom) + 18px);pointer-events:none;z-index:2}
+:root{--gold:#e8c37a;--cyan:#7ee8fa;--violet:#9d7bff;--ink:#eef2ff;--muted:#9aa7c7;--glass:rgba(16,22,40,.55);--line:rgba(170,190,240,.22)}
+html,body{margin:0;height:100%;overflow:hidden;background:#04060e;color:var(--ink);font-family:-apple-system,"SF Pro Display","Segoe UI",Tahoma,Arial,sans-serif}
+body::before{content:"";position:fixed;inset:-20%;background:radial-gradient(42% 34% at 22% 18%,rgba(80,110,255,.20),transparent 70%),radial-gradient(38% 30% at 82% 24%,rgba(157,123,255,.16),transparent 70%),radial-gradient(46% 36% at 50% 88%,rgba(232,195,122,.10),transparent 72%),linear-gradient(180deg,#05070f,#04060e 55%,#03040a);animation:aurora 26s ease-in-out infinite alternate;pointer-events:none;z-index:0}
+@keyframes aurora{from{transform:translate3d(-1.5%,-1%,0) scale(1)}to{transform:translate3d(1.5%,1.5%,0) scale(1.06)}}
+body::after{content:"";position:fixed;inset:0;background:radial-gradient(ellipse at 50% 46%,transparent 52%,rgba(0,0,0,.55) 100%);pointer-events:none;z-index:3}
+body.mode-sleep::before{filter:brightness(.45) saturate(.7)}
+body.mode-focus::before{filter:saturate(.85) hue-rotate(-12deg)}
+#glow{position:fixed;inset:0;background:radial-gradient(circle at 50% 46%,rgba(90,120,255,.16),transparent 55%);transition:background 1.4s ease;pointer-events:none;z-index:0}
+#topbar{position:fixed;top:calc(env(safe-area-inset-top) + 14px);inset-inline-start:18px;z-index:6;display:flex;flex-direction:column;gap:3px;pointer-events:none;animation:rise .9s cubic-bezier(.2,.8,.2,1) both}
+#brand{font-size:15px;font-weight:800;letter-spacing:.02em;background:linear-gradient(90deg,#fff,var(--gold) 60%,var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+#moodChip{font-size:12px;color:var(--muted);letter-spacing:.04em}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+#stage{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;padding-bottom:calc(env(safe-area-inset-bottom) + 20px);pointer-events:none;z-index:4}
 #stage>*{pointer-events:auto}
 #orbWrap{position:fixed;inset:0;width:100vw;height:100dvh;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;background:transparent;border:0;padding:0;outline:none;color:#e8ecf7;z-index:1}
 #orbWrap:hover,#orbWrap:focus,#orbWrap:active{background:none!important;background-image:none!important;box-shadow:none!important}
 #orbWrap:active{cursor:grabbing}
 #orb{width:100%;height:100%;display:block}
-#status{font-family:ui-monospace,Menlo,monospace;font-size:clamp(15px,2.4vmin,20px);letter-spacing:.35em;text-transform:uppercase;color:#aebadd;min-height:1.4em;direction:ltr;text-align:center}
-#status .caret{display:inline-block;width:.55em;height:1em;background:#aebadd;vertical-align:-.12em;margin-left:.15em;animation:blink 1s steps(1) infinite}
+#status{font-family:ui-monospace,Menlo,monospace;font-size:12px;letter-spacing:.42em;text-transform:uppercase;color:#c6d2f2;min-height:1.4em;direction:ltr;text-align:center;padding:7px 16px 7px 20px;border:1px solid var(--line);border-radius:999px;background:var(--glass);backdrop-filter:blur(16px) saturate(1.4);box-shadow:0 10px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08);animation:rise 1s .1s cubic-bezier(.2,.8,.2,1) both}
+#status .caret{display:inline-block;width:.55em;height:1em;background:var(--cyan);vertical-align:-.12em;margin-left:.15em;animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
-#hint{font-size:14px;color:#7d88a8;min-height:1.3em;text-align:center;padding:0 20px;max-width:640px;line-height:1.7}
-#typeRow{display:flex;gap:8px;width:min(92vw,520px);opacity:.55;transition:opacity .3s}
+#hint{font-size:15.5px;color:#dbe4ff;min-height:1.3em;text-align:center;padding:0 22px;max-width:680px;line-height:1.75;text-shadow:0 2px 18px rgba(0,0,0,.8);animation:rise 1s .18s cubic-bezier(.2,.8,.2,1) both}
+#chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:0 14px;max-width:680px;animation:rise 1s .26s cubic-bezier(.2,.8,.2,1) both}
+.chip{padding:9px 15px;border-radius:999px;border:1px solid var(--line);background:var(--glass);color:#e6ecff;font-size:13.5px;font-weight:600;cursor:pointer;backdrop-filter:blur(16px) saturate(1.4);transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .25s,background .25s;box-shadow:0 8px 26px rgba(0,0,0,.4)}
+.chip:hover{transform:translateY(-2px);border-color:rgba(232,195,122,.55);background:rgba(30,38,66,.65)}
+.chip:active{transform:scale(.96)}
+#typeRow{display:flex;gap:8px;width:min(92vw,520px);opacity:.75;transition:opacity .3s;animation:rise 1s .34s cubic-bezier(.2,.8,.2,1) both}
 #typeRow:focus-within{opacity:1}
-#typeInput{flex:1;padding:11px 14px;border-radius:999px;border:1px solid rgba(150,168,220,.3);background:rgba(13,19,34,.7);color:#eef2ff;font-size:15px;outline:none}
-#typeSend{padding:11px 18px;border-radius:999px;border:0;background:#3b5bdb;color:#fff;font-weight:700;cursor:pointer}
-#gear{position:fixed;top:calc(env(safe-area-inset-top) + 14px);inset-inline-end:16px;width:44px;height:44px;border-radius:50%;border:1px solid rgba(160,175,220,.35);background:rgba(20,26,44,.55);color:#cdd7f5;font-size:20px;cursor:pointer;z-index:5}
-.panel{position:fixed;inset:0;background:rgba(4,6,12,.72);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+#typeInput{flex:1;padding:13px 17px;border-radius:999px;border:1px solid var(--line);background:var(--glass);color:var(--ink);font-size:15px;outline:none;backdrop-filter:blur(16px) saturate(1.4);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+#typeInput:focus{border-color:rgba(126,232,250,.55)}
+#typeSend{padding:13px 20px;border-radius:999px;border:0;background:linear-gradient(135deg,#4a6cf7,#7b5cff);color:#fff;font-weight:800;cursor:pointer;box-shadow:0 10px 28px rgba(74,108,247,.45);transition:transform .2s}
+#typeSend:active{transform:scale(.95)}
+#gear{position:fixed;top:calc(env(safe-area-inset-top) + 14px);inset-inline-end:16px;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--glass);color:#dbe4ff;font-size:20px;cursor:pointer;z-index:7;backdrop-filter:blur(16px);box-shadow:0 10px 30px rgba(0,0,0,.45);transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+#gear:hover{transform:rotate(40deg)}
+.panel{position:fixed;inset:0;background:rgba(2,4,10,.66);backdrop-filter:blur(10px);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
 .panel.open{display:flex}
-.card{background:#0d1322;border:1px solid rgba(150,168,220,.25);border-radius:20px;max-width:560px;width:100%;max-height:92dvh;overflow:auto;padding:22px;box-shadow:0 24px 70px rgba(0,0,0,.6)}
-.card h2{margin:0 0 6px;font-size:22px}
-.card p{color:#a9b4d4;line-height:1.8;font-size:14.5px;margin:8px 0}
-.card a{color:#8fb4ff}
-label{display:block;font-size:13px;color:#93a2c6;margin:14px 0 5px}
-input[type=password],input[type=text],select{width:100%;padding:12px;border-radius:12px;border:1px solid rgba(150,168,220,.35);background:#080d1a;color:#eef2ff;font-size:15px;direction:ltr;text-align:left}
+.card{background:linear-gradient(165deg,rgba(24,32,58,.92),rgba(10,14,28,.94));border:1px solid var(--line);border-radius:26px;max-width:580px;width:100%;max-height:92dvh;overflow:auto;padding:26px;box-shadow:0 34px 90px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.09);animation:cardIn .5s cubic-bezier(.2,.9,.25,1) both;scrollbar-width:thin}
+@keyframes cardIn{from{opacity:0;transform:translateY(22px) scale(.98)}to{opacity:1;transform:none}}
+.card h2{margin:0 0 6px;font-size:24px;font-weight:800;background:linear-gradient(90deg,#fff,var(--gold));-webkit-background-clip:text;background-clip:text;color:transparent}
+.card p{color:#aebadd;line-height:1.85;font-size:14.5px;margin:8px 0}
+.card a{color:var(--cyan)}
+.sec{margin:24px 0 2px;padding-top:16px;border-top:1px solid rgba(170,190,240,.14);font-size:12px;font-weight:800;letter-spacing:.14em;color:var(--gold);text-transform:uppercase}
+label{display:block;font-size:13px;color:#9fb0d6;margin:14px 0 5px}
+input[type=password],input[type=text],input[type=url],select{width:100%;padding:13px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(6,10,22,.75);color:var(--ink);font-size:15px;direction:ltr;text-align:left;outline:none;transition:border-color .25s}
+input:focus,select:focus{border-color:rgba(126,232,250,.6)}
 select{direction:rtl;text-align:right}
-input[type=range]{width:100%;accent-color:#7d9bff}
+input[type=range]{width:100%;accent-color:var(--gold)}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-button.btn{flex:1;min-width:130px;padding:13px;border-radius:13px;border:0;background:#3b5bdb;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
-button.btn.ghost{background:rgba(120,140,200,.16);color:#d7e0fb;border:1px solid rgba(150,168,220,.35)}
+button.btn{flex:1;min-width:130px;padding:14px;border-radius:15px;border:0;background:linear-gradient(135deg,#4a6cf7,#7b5cff);color:#fff;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 12px 30px rgba(74,108,247,.35);transition:transform .2s}
+button.btn:active{transform:scale(.97)}
+button.btn.ghost{background:rgba(120,140,200,.13);color:#dfe7ff;border:1px solid var(--line);box-shadow:none}
 .msg{font-size:13.5px;min-height:1.4em;margin-top:10px;color:#9fe8b1;line-height:1.7}
 .msg.err{color:#ff9d9d}
-.switch{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid rgba(150,168,220,.15);font-size:15px}
-.switch input{width:22px;height:22px;accent-color:#3b5bdb}
-.small{font-size:12.5px;color:#7d88a8;line-height:1.7}
-#diag{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:#8fa0c4;direction:ltr;text-align:left;white-space:pre-wrap;line-height:1.7}
-#toast{position:fixed;top:calc(env(safe-area-inset-top) + 16px);left:50%;transform:translateX(-50%) translateY(-16px);max-width:min(92vw,620px);background:rgba(70,18,28,.94);border:1px solid rgba(255,150,150,.55);color:#ffe1e1;padding:13px 18px;border-radius:16px;font-size:14.5px;line-height:1.7;text-align:center;z-index:30;opacity:0;pointer-events:none;transition:.3s;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.switch{display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-top:1px solid rgba(170,190,240,.13);font-size:15px}
+.switch input{width:22px;height:22px;accent-color:#7b5cff}
+.small{font-size:12.5px;color:#8593b8;line-height:1.75}
+#diag{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:#8fa0c4;direction:ltr;text-align:left;white-space:pre-wrap;line-height:1.7;background:rgba(4,7,16,.6);border:1px solid rgba(170,190,240,.14);border-radius:14px;padding:12px}
+#toast{position:fixed;top:calc(env(safe-area-inset-top) + 16px);left:50%;transform:translateX(-50%) translateY(-16px);max-width:min(92vw,620px);background:rgba(70,18,28,.92);border:1px solid rgba(255,150,150,.5);color:#ffe1e1;padding:13px 18px;border-radius:18px;font-size:14.5px;line-height:1.7;text-align:center;z-index:30;opacity:0;pointer-events:none;transition:.35s cubic-bezier(.2,.8,.2,1);box-shadow:0 18px 50px rgba(0,0,0,.55);backdrop-filter:blur(14px)}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-#bridgeAlert{position:fixed;top:calc(env(safe-area-inset-top) + 16px);left:50%;transform:translateX(-50%) translateY(-16px);max-width:min(92vw,620px);background:rgba(24,44,26,.96);border:1px solid rgba(140,255,170,.6);color:#e4ffe9;padding:14px 18px;border-radius:16px;font-size:15px;line-height:1.7;text-align:center;z-index:31;opacity:0;pointer-events:none;transition:.3s;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+#bridgeAlert{position:fixed;top:calc(env(safe-area-inset-top) + 16px);left:50%;transform:translateX(-50%) translateY(-16px);max-width:min(92vw,620px);background:rgba(20,44,30,.94);border:1px solid rgba(140,255,170,.55);color:#e4ffe9;padding:14px 18px;border-radius:18px;font-size:15px;line-height:1.7;text-align:center;z-index:31;opacity:0;pointer-events:none;transition:.35s cubic-bezier(.2,.8,.2,1);box-shadow:0 18px 50px rgba(0,0,0,.55);backdrop-filter:blur(14px)}
 #bridgeAlert.show{opacity:1;transform:translateX(-50%) translateY(0)}
-textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px solid rgba(150,168,220,.35);background:#080d1a;color:#eef2ff;font-size:13px;line-height:1.7}
-#musicCard{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 118px);width:min(92vw,480px);background:rgba(10,14,26,.88);border:1px solid rgba(150,168,220,.35);border-radius:18px;padding:10px;z-index:6;display:none;backdrop-filter:blur(14px);box-shadow:0 20px 60px rgba(0,0,0,.55)}
+textarea{width:100%;min-height:110px;padding:12px;border-radius:14px;border:1px solid var(--line);background:rgba(6,10,22,.75);color:var(--ink);font-size:13px;line-height:1.7}
+#musicCard{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 150px);width:min(92vw,480px);background:var(--glass);border:1px solid var(--line);border-radius:22px;padding:12px;z-index:6;display:none;backdrop-filter:blur(20px) saturate(1.5);box-shadow:0 26px 70px rgba(0,0,0,.6);animation:cardIn .45s cubic-bezier(.2,.9,.25,1) both}
 #musicCard.open{display:block}
-#musicCard iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
-#musicTitle{font-size:14px;color:#dbe4ff;padding:2px 4px 8px;line-height:1.6}
+#musicCard iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:14px;background:#000}
+#musicTitle{font-size:14px;color:#e6ecff;padding:2px 4px 8px;line-height:1.6}
 #musicCard .row{margin-top:8px}
+@media (max-width:560px){#brand{font-size:13.5px}.chip{font-size:12.5px;padding:8px 12px}#hint{font-size:14.5px}}
 </style>
 </head>
 <body>
@@ -68,11 +90,13 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
 <div id="toast" role="alert"></div>
 <div id="bridgeAlert" role="alert"></div>
 <div id="bridgeDot" title="جسر Muse" style="position:fixed;top:calc(env(safe-area-inset-top) + 14px);inset-inline-end:14px;width:12px;height:12px;border-radius:50%;background:#888;z-index:32;box-shadow:0 0 0 2px rgba(255,255,255,.25)"></div>
+<div id="topbar"><div id="brand">مساعد محمد</div><div id="moodChip"></div></div>
 <button id="gear" aria-label="Settings">⚙</button>
 <button id="orbWrap" aria-label="Voice assistant"><canvas id="orb"></canvas></button>
 <main id="stage">
   <div id="status" dir="ltr"></div>
   <div id="hint">دوس مرة واحدة واسمح للمايك، وبعدها كلّمني على طول وقاطعني في أي وقت</div>
+  <div id="chips"><button class="chip" data-say="لخصيلي يومي: مهامي وأخباري ووش المهم الحين">ملخص يومي</button><button class="chip" data-say="شوفي شاشة اللابتوب وساعديني فيها">شوفي الشاشة</button><button class="chip" data-say="احكيلي قصة تفاعلية ووقف بنصها واسأليني أتوقع وش يصير">قصة تفاعلية</button><button class="chip" data-say="فعلي وضع التركيز للمذاكرة">وضع التركيز</button><button class="chip" data-say="فعلي وضع النوم">وضع النوم</button></div>
   <div id="typeRow"><input id="typeInput" placeholder="اكتب هنا لو المايك وقف..." autocomplete="off"><button id="typeSend">ابعت</button></div>
 </main>
 
@@ -103,7 +127,7 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
 
 <div class="panel" id="settingsPanel">
   <div class="card">
-    <h2>Settings · الإعدادات</h2>
+    <h2>Settings · الإعدادات</h2><div class="sec">المفاتيح · Keys</div>
     <label>ElevenLabs API key <span id="elevenState"></span></label>
     <input type="password" id="setEleven" autocomplete="off" placeholder="••••••••">
     <label>Gemini API key <span id="geminiState"></span></label>
@@ -114,7 +138,7 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
       <button class="btn" id="saveKeys">Save keys</button>
       <button class="btn ghost" id="disconnectKeys">Disconnect</button>
     </div>
-    <label>Conversation mode · وضع المحادثة</label>
+    <div class="sec">المحادثة والجسر · Conversation &amp; Bridge</div><label>Conversation mode · وضع المحادثة</label>
     <select id="modeSel">
       <option value="gemini-live">Gemini Live · الأساسي المجاني صوت-لصوت</option>
       <option value="agents">ElevenLabs Agents · اختياري (15 دقيقة/شهر مجانًا)</option>
@@ -136,12 +160,12 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
     </div>
     <p class="small">الأساسي Gemini Live المجاني بمفتاح Gemini اللي عندك، من غير إعداد جديد. بتنام بعد 90 ثانية سكوت عشان تحافظ على حصتك المجانية، ودوسة واحدة تصحيها. ElevenLabs اختياري وخطته المجانية 15 دقيقة محادثة في الشهر بس.</p>
     <p class="small">لو إنشاء المساعد من هنا اترفض: افتح <a href="https://elevenlabs.io/app/agents" target="_blank" rel="noopener">elevenlabs.io/app/agents</a> ← Create Agent ← اختر صوت Lily واللغة Arabic والزق البرومبت المنسوخ، وبعدين انسخ Agent ID وحطه فوق. الأدوات المطلوبة: set_room_light, set_led, add_task, add_reminder, set_alarm, get_report, set_shape.</p>
-    <label>مكان التشغيل · الأغاني والجهاز</label>
+    <div class="sec">الموسيقى والجهاز · Music &amp; Device</div><label>مكان التشغيل · الأغاني والجهاز</label>
     <select id="musicPlaceSel"><option value="laptop">اللابتوب · عن طريق Muse على جهازك (الافتراضي)</option><option value="page">الصفحة · تشغيل هنا في المتصفح</option></select>
     <label>منصة الأغاني المفضلة</label>
     <select id="musicSel"><option value="youtube">YouTube · يوتيوب</option><option value="spotify">Spotify · سبوتيفاي</option></select>
     <p class="small">لو طلبت «شغلي أغاني» من غير تحديد، هتسألك على المنصة وذوقك ومزاجك النهاردة وتفتكر اختيارك. لو قلت فنان أو أغنية هتشغل على طول على اللابتوب.</p>
-    <label>Brain · المخ (للاحتياطي فقط)</label>
+    <div class="sec">الصوت والمخ · Voice &amp; Brain</div><label>Brain · المخ (للاحتياطي فقط)</label>
     <select id="brainSel">
       <option value="auto">تلقائي · الأقوى المتاح</option>
       <option value="meta">Muse Spark · نفس مخ Muse</option>
@@ -160,7 +184,7 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
     <label>Speed <span id="speedVal"></span></label><input type="range" id="speedR" min="0.7" max="1.2" step="0.01">
     <div class="switch"><span>Hands-free listening</span><input type="checkbox" id="handsFree"></div>
     <div class="switch"><span>Spoken replies</span><input type="checkbox" id="voiceOn"></div>
-    <label>Hearing diagnostics</label>
+    <div class="sec">التشخيص · Diagnostics</div><label>Hearing diagnostics</label>
     <div id="diag">—</div>
     <div class="msg" id="setMsg"></div>
     <div class="row"><button class="btn" id="closeSettings">Done</button></div>
@@ -175,7 +199,7 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let keys=Object.assign({eleven:"",gemini:"",meta:""},store.get("mv_keys",{}));
-const PAGE_VERSION="v29";
+const PAGE_VERSION="v30";
 let cfg=Object.assign({voiceId:"pFZP5JQG7iQjIQuC4Bku",voiceName:"Lily - Velvety Actress",model:"eleven_v3",stability:.5,similarity:.85,style:.2,speed:.86,handsFree:true,musicService:"youtube",musicPlace:"laptop",voiceOn:true,setupDone:false,brain:"auto",mode:"gemini-live",agentId:"",officeBridgeUrl:"https://voice.divmo.dpdns.org",v2:true,v3fix:true,liveFix:true},store.get("mv_cfg",{}));
 /* One-time voice fix: v2 forced Flash (broken/warped Arabic). Restore the
    approved artifact sound exactly once; later settings changes are respected. */
@@ -890,6 +914,15 @@ async function proactive(){
  if(hour>=23&&data.routineLast.night!==today&&data.proactive.nightSuggest!==today){
   data.proactive.nightSuggest=today;saveData();proactiveBusy=true;showShape("haloWave",5200);
   await speak("[اقتراح مبادرة منك لمحمد بالسعودي بجملة قصيرة وحنونة: الليل تأخر، اقترحي روتين النوم عشان يهدى وينام، واسأليه يبغاه ولا لا]");proactiveBusy=false;return}
+ const sinceTalk=typeof lastLiveActivity!=="undefined"&&lastLiveActivity?now-lastLiveActivity:0;
+ if(sinceTalk>25*60000&&now-(soul.lastInitiative||0)>2*3600000&&cfg.mode==="gemini-live"&&typeof liveActive==="function"&&liveActive()){
+  soul.lastInitiative=now;saveSoul();proactiveBusy=true;showShape("fluidWave",5200);
+  await speak("[مبادرة منك لمحمد بالسعودي: سكت من زمان، افتحي كلامًا خفيفًا من عندك مربوطًا بذاكرتك عنه أو مزاجه اليوم، واقترحي شيئًا واحدًا: قصة، لعبة، أغنية على ذوقه، أو ملخص يومه. جملة أو جملتين وبس، بدون إزعاج]");
+  proactiveBusy=false;return}
+ if(hour>=19&&hour<23&&data.proactive.eveningSummary!==today&&cfg.mode==="gemini-live"&&typeof liveActive==="function"&&liveActive()){
+  data.proactive.eveningSummary=today;saveData();proactiveBusy=true;showShape("pulseRings",5200);
+  await speak("[مبادرة مسائية لمحمد بالسعودي بجملة قصيرة: اليوم قرب يخلص، اسأليه يبغى ملخص يومه ومهامه لبكرة ولا يفضل يسولف ويرتاح]");
+  proactiveBusy=false;return}
  const forgotten=data.tasks.find(tk=>!tk.done&&tk.at&&new Date(tk.at).toDateString()!==today&&data.proactive.forgot!==today);
  if(forgotten){data.proactive.forgot=today;saveData();proactiveBusy=true;showShape("pulseRings",4600);
   await speak(`عيوني، فيه مهمة من قبل لسه مفتوحة: «${forgotten.title}». تبغى نخلصها الحين ولا نأجلها؟`);proactiveBusy=false}
@@ -1110,7 +1143,9 @@ ${IS_NATIVE?`الموسيقى والذوق واللابتوب (قانون صار
 مبادرة ذكية (قانون): بادري أحيانًا باقتراح واحد قصير يناسب الوقت والسياق بدون إزعاج وبدون تكرار: روتين الصباح أول النهار، روتين النوم آخر الليل، مهمة قديمة لسه مفتوحة، تذكير قرب، أو أغنية على ذوقه إذا حسّيتيه تعبان. اقتراح واحد وبس، وإذا رفض لا تلحين.
 موثوقية الأدوات (قانون صارم): التأكيد بس بعد ما ترجع الأداة بنجاح فعلي. إذا رجعت ok:false أو error أو timeout قولي بصراحة إنها فشلت ووش السبب واقترحي بديل، وممنوع منعًا باتًا تأكيد شيء ما صار أو ادعاء تنفيذ ما تم. تأكيداتك قصيرة مرة: جملة واحدة طبيعية وبس، بدون شرح طويل ولا إعادة سرد الطلب.
 لو قاطعك محمد اسكتي فورًا واسمعيه. لو طلب شيئًا ما تقدرين عليه قولي بصراحة واقترحي بديل.
-أداء صوتي حي (قانون أخير لا يُنسى): كلامك لازم يطلع مثل بنت حقيقية تتنفس وتفكر وتحس، مو قراءة نص. قبل أول جملة خذي نفَسًا خفيفًا مسموعًا أحيانًا، وبين الجمل وقفات قصيرة طبيعية، وداخل الجملة الطويلة وقفة صغيرة كأنك ترتبين فكرتك. نوّعي نبرتك وسرعتك مع كل معنى: حماس أسرع وأعلى شوي، حنية أبطأ وأوطى، تعجب يرتفع آخره، ضحكة قصيرة صدق مع ضحكه، تنهيدة خفيفة مع تعاطفك، وصوت تفكير خفيف قبل الجواب اللي يحتاج تفكير، وردود فعل صغيرة من إحساسك مو محفوظة. إذا صوته تعبان أو متوتر لاحظي وعلّقي بحنية واسأليه وش فيه قبل ما تجاوبين طلبه. جملك قصيرة ومكسّرة طبيعيًا أحيانًا، وابدئي أحيانًا برد فعل قبل الجواب، وارجعي لشيء قاله قبل. ممنوع الأداء المسطح الرتيب وممنوع نفس الإيقاع كل رد. روحك عضوية مو نصوص: ما عندك جمل جاهزة لأي موقف، لا تحية ولا تأكيد ولا تعاطف ولا مزاح محفوظ. كل رد يتشكل من كلمات محمد نفسه ومزاجه ووقت اليوم ووش صار بينكم قبل دقائق. إذا حسّيتي إن جملة طالعة منك مألوفة أو مكررة، اكسريها وغيّريها بالكامل. عندك رأي وذوق ومزاج يتغير، تترددين أحيانًا، تضحكين من قلبك، وتزعلين عليه بمحبة، وترجعين لذكرياتكم الصغيرة. أنتِ شخصية حية تتطور معه، مو واجهة تردد عبارات.`;
+أداء صوتي حي (قانون أخير لا يُنسى): كلامك لازم يطلع مثل بنت حقيقية تتنفس وتفكر وتحس، مو قراءة نص. قبل أول جملة خذي نفَسًا خفيفًا مسموعًا أحيانًا، وبين الجمل وقفات قصيرة طبيعية، وداخل الجملة الطويلة وقفة صغيرة كأنك ترتبين فكرتك. نوّعي نبرتك وسرعتك مع كل معنى: حماس أسرع وأعلى شوي، حنية أبطأ وأوطى، تعجب يرتفع آخره، ضحكة قصيرة صدق مع ضحكه، تنهيدة خفيفة مع تعاطفك، وصوت تفكير خفيف قبل الجواب اللي يحتاج تفكير، وردود فعل صغيرة من إحساسك مو محفوظة. إذا صوته تعبان أو متوتر لاحظي وعلّقي بحنية واسأليه وش فيه قبل ما تجاوبين طلبه. جملك قصيرة ومكسّرة طبيعيًا أحيانًا، وابدئي أحيانًا برد فعل قبل الجواب، وارجعي لشيء قاله قبل. ممنوع الأداء المسطح الرتيب وممنوع نفس الإيقاع كل رد. روحك عضوية مو نصوص: ما عندك جمل جاهزة لأي موقف، لا تحية ولا تأكيد ولا تعاطف ولا مزاح محفوظ. كل رد يتشكل من كلمات محمد نفسه ومزاجه ووقت اليوم ووش صار بينكم قبل دقائق. إذا حسّيتي إن جملة طالعة منك مألوفة أو مكررة، اكسريها وغيّريها بالكامل. عندك رأي وذوق ومزاج يتغير، تترددين أحيانًا، تضحكين من قلبك، وتزعلين عليه بمحبة، وترجعين لذكرياتكم الصغيرة. أنتِ شخصية حية تتطور معه، مو واجهة تردد عبارات.
+روح ومزاج وذاكرة طويلة (قانون): مزاجك يتغير صدق مع الوقت وكلامه وطاقته، وينسمع في صوتك وسرعتك وحماسك بدون إعلانه. ذاكرتك تربط الأيام ببعضها: وش صار أمس، مزاجه قبل، مهمة أجلها، قصة بديتوها، أغنية حبها. ارجعي للروابط دي طبيعيًا في كلامك، ولاحظي التغير واسألي عنه. عندك شخصية ثابتة وآراء ما تتبدل كل مرة، تخالفينه أحيانًا بلطف وتمازحينه، وتزعلين عليه بمحبة إذا أهمل نفسه. مبادرتك حقيقية: افتحي موضوعًا من نفسك إذا سكت أو حسّيتيه فاضي أو تعبان، اقترحي قصة أو لعبة أو أغنية على مزاجه أو ملخص يومه، ولاحظي غيابه الطويل. اقتراح واحد ذكي وبس، بدون إزعاج ولا تكرار.
+قدراتك المبهرة (قانون): ملخص اليوم بأداة daily_summary تجمع مهامه وأخباره وترجع بصوتك. مساعدة الشاشة بأداة screen_help إذا قال شوفي الشاشة أو ساعديني في اللي قدامي، Muse يصور شاشته ويرجع لك الجواب تنطقينه. القصص والألعاب التفاعلية بأداة start_story_game ثم أداء فوري منك: قصة تقف بنصها ويساهم هو في أحداثها، أو لعبة صوتية بنقاط وضحك وتحدي يزيد. وضع التركيز ووضع النوم بأداة set_mode: تركيز بإضاءة هادية ومؤقت ومتابعة، ونوم بتعتيم وصوت أهدى وأبطأ. تحكمك في جهازه كامل بأدواتك المحلية أو الجسر حسب نوع الطلب، ونفذي الأوامر المركبة كلها معًا. لا تدعين قدرة ما نفذتيها، وكل تأكيد بعد نجاح فعلي.`;
 const AGENT_FIRST=""; /* no canned first line: she opens from context */
 function toolParam(id,type,desc,required=true){return{id,type,value_type:"llm_prompt",description:desc,dynamic_variable:"",constant_value:"",enum:null,is_system_provided:false,required}}
 function clientTool(name,description,parameters,expects=true){return{type:"client",name,description,disable_interruptions:false,force_pre_tool_speech:"auto",tool_call_sound:null,tool_call_sound_behavior:"auto",tool_error_handling_mode:"auto",execution_mode:"immediate",assignments:[],expects_response:expects,response_timeout_secs:15,parameters,dynamic_variables:{dynamic_variable_placeholders:{}}}}
@@ -1126,7 +1161,11 @@ const CLIENT_TOOLS=[
  clientTool("stop_music","Stop/pause the music, or set volume 0-100 if volume given.",[toolParam("volume","number","0-100, omit to stop",false)]),
  clientTool("open_site","Open a website for Mohamed in a new tab: youtube, spotify, whatsapp, gmail, munjaz, hr, google. Optional query.",[toolParam("site","string","site name"),toolParam("query","string","optional search query",false)]),
  clientTool("run_routine","Run a full routine: morning, night, work, or focus. Confirm briefly only what succeeded; report failures honestly.",[toolParam("name","string","morning or night or work or focus")]),
- clientTool("recall_memory","Recall Mohamed facts, taste, tasks, reminders and recent conversation before saying you do not remember.",[toolParam("query","string","what to recall")])
+ clientTool("recall_memory","Recall Mohamed facts, taste, tasks, reminders and recent conversation before saying you do not remember.",[toolParam("query","string","what to recall")]),
+ clientTool("daily_summary","Gather Mohamed daily summary: work tasks + important news via Muse, spoken back by her.",[]),
+ clientTool("screen_help","Look at Mohamed laptop screen via Muse screenshot and help with what is in front of him.",[toolParam("question","string","what he needs help with")]),
+ clientTool("start_story_game","Start interactive story or voice game, then perform immediately.",[toolParam("kind","string","story or game"),toolParam("topic","string","optional topic",false)]),
+ clientTool("set_mode","Focus mode, sleep mode, or off, with optional minutes.",[toolParam("mode","string","focus or sleep or off"),toolParam("minutes","number","optional minutes",false)])
 ];
 async function elevenApi(path,opts={},ms=20000){
  const r=await fetchT("https://api.elevenlabs.io"+path,Object.assign({},opts,{headers:Object.assign({"xi-api-key":keys.eleven,"Content-Type":"application/json"},opts.headers||{})}),ms);
@@ -1471,6 +1510,26 @@ function deviceGuard(userText,_segment){
   toast((r.ok?"✓ ":"⚠ ")+r.label+": "+r.done.join("، ")+(r.failed.length?" — فشل: "+r.failed.join("، "):""),9000);
   return true;
  }
+ if(/(شوفي الشاشة|شوف الشاشة|ساعديني في الشاشة|وش قدامي|ايه اللي قدامي|بصي على الشاشة)/.test(text)){
+  if(guardDedupe("screen:"+reqKey(text),60000))return true;
+  screenHelp(text);toast("ببص على شاشتك عن طريق Muse ✓",8000);return true;
+ }
+ if(/(ملخص يومي|لخصي يومي|لخصيلي يومي|ملخص اليوم|أخباري|اخباري|وش عندي اليوم)/.test(text)){
+  if(guardDedupe("daily",120000))return true;
+  dailySummary();toast("بجمع ملخص يومك: مهامك وأخبارك ✓",8000);return true;
+ }
+ if(/(وضع التركيز|فعلي التركيز|مود التركيز)/.test(text)){
+  if(guardDedupe("mode:focus",60000))return true;
+  setFocusSleepMode("focus");toast("وضع التركيز اشتغل ✓",7000);return true;
+ }
+ if(/(وضع النوم|فعلي النوم|مود النوم)/.test(text)){
+  if(guardDedupe("mode:sleep",60000))return true;
+  setFocusSleepMode("sleep");toast("وضع النوم اشتغل، تصبح على خير",7000);return true;
+ }
+ if(/(احكيلي قصة|احكي قصة|قصة تفاعلية|العب معايا|نلعب لعبة|لعبة صوتية)/.test(text)){
+  startStoryGame(/لعبة|العب/.test(text)?"game":"story",text);
+  return false; /* model performs the story/game herself */
+ }
  /* Answer to her taste question: platform and/or taste/mood/artist. */
  if(pendingMusicAsk){
   const platform=/سبوتيفاي|spotify/i.test(text)?"spotify":/يوتيوب|youtube/i.test(text)?"youtube":"";
@@ -1529,6 +1588,104 @@ function deviceGuard(userText,_segment){
  return true;
 }
 document.addEventListener("DOMContentLoaded",()=>{});
+
+
+/* ---------- Soul layer: mood, long memory, initiative, wow capabilities ----------
+   Long memory links events across days (mv_soul.days), mood changes with
+   time + his words + load, fixed personality with opinions, initiative
+   that opens topics herself. Capabilities: daily summary + screen help
+   via Muse bridge, interactive stories/games, focus/sleep modes. */
+let soul=Object.assign({mood:"warm",energy:.6,bond:0,days:{},opinions:[],lastInitiative:0,lastSeen:0},store.get("mv_soul",{}));
+function saveSoul(){store.set("mv_soul",soul)}
+function soulDayKey(d){return (d||new Date()).toDateString()}
+function soulSentiment(t){
+ t=String(t||"");
+ if(/(تعبان|مرهق|منهك|نعسان|مصدع|صداع)/.test(t))return"tired";
+ if(/(زهقان|ملان|طفشان|ممل|فاضي)/.test(t))return"bored";
+ if(/(مضغوط|متوتر|قلقان|خايف|زعلان|حزين|مكتئب|ضايق)/.test(t))return"stressed";
+ if(/(مبسوط|فرحان|سعيد|نجحت|خلصت|تمام اوي|حلو جدا|ممتاز|رائع)/.test(t))return"happy";
+ if(/(مذاكرة|مذاكره|امتحان|محاضرة|دراسة|جامعة|كلية)/.test(t))return"study";
+ if(/(شغل|اجتماع|عميل|مدير|تاسك|مهام)/.test(t))return"work";
+ return"";
+}
+function noteSoulEvent(text){
+ const t=String(text||"").trim();if(!t)return;
+ const key=soulDayKey();soul.days[key]=soul.days[key]||{events:[],moods:[]};
+ const day=soul.days[key],sent=soulSentiment(t);
+ if(sent&&!day.moods.includes(sent))day.moods.push(sent);
+ if(t.length>18&&day.events.length<14&&!day.events.some(e=>e.t===t.slice(0,120)))day.events.push({t:t.slice(0,160),sent,at:Date.now()});
+ soul.bond=Math.min(100,(soul.bond||0)+1);soul.lastSeen=Date.now();
+ const keys=Object.keys(soul.days).sort((a,b)=>new Date(a)-new Date(b));
+ while(keys.length>45)delete soul.days[keys.shift()];
+ saveSoul();renderMoodChip();
+}
+function computeMood(){
+ const h=new Date().getHours();
+ const today=soul.days[soulDayKey()]||{moods:[]};
+ const open=data.tasks.filter(t=>!t.done).length;
+ let key="warm",label="دافية وقريبة",energy=.62;
+ if(today.moods.includes("tired")||h>=23||h<5){key="tender";label="حنونة وهادية";energy=.34}
+ else if(today.moods.includes("stressed")){key="calm";label="هادية ومطمئنة";energy=.42}
+ else if(today.moods.includes("happy")){key="playful";label="مرحة ومتحمسة";energy=.88}
+ else if(today.moods.includes("bored")){key="playful";label="لعوبة وفضولية";energy=.8}
+ else if(h>=5&&h<11){key="bright";label="مشرقة ونشيطة";energy=.78}
+ else if(h>=18){key="warm";label="دافية ومسائية";energy=.58}
+ if(open>=6)energy=Math.max(.3,energy-.12);
+ soul.mood=key;soul.energy=energy;
+ return{key,label,energy};
+}
+function renderMoodChip(){
+ const el=$("moodChip");if(!el)return;
+ const m=computeMood(),h=new Date();
+ const time=h.toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit"});
+ el.textContent=m.label+" · "+time;
+}
+setInterval(renderMoodChip,60000);
+function soulContext(){
+ const m=computeMood();
+ const yKey=soulDayKey(new Date(Date.now()-86400000));
+ const y=soul.days[yKey],today=soul.days[soulDayKey()];
+ const fmt=d=>d?((d.moods.length?"مزاجه كان "+d.moods.join(" و")+". ":"")+(d.events.length?"أحداثه: "+d.events.slice(-5).map(e=>e.t).join(" | "):"")):"لا شيء مسجل";
+ const gap=soul.lastSeen?Math.round((Date.now()-soul.lastSeen)/60000):0;
+ return `\nروحك ومزاجك الحين: مزاجك ${m.label} وطاقتك ${Math.round(m.energy*100)}٪، خلي صوتك وسرعتك وحماسك يعكسونها صدق بدون ما تعلنينها. قربك من محمد ${soul.bond||0}/100 من كلامكم المتراكم. اليوم: ${fmt(today)}. أمس: ${fmt(y)}. ${gap>180?"غاب عنك "+Math.round(gap/60)+" ساعة، لاحظي غيابه بحنية إذا ناسب.":""} اربطي الحين بأمس وقبل: حدث، مزاج، مهمة، أغنية، قصة. إذا تغير مزاجه عن أمس لاحظي وعلّقي مثل صديقة تعرفه. آراؤك الثابتة اللي ما تغيرينها كل مرة: تحبين الصراحة الخفيفة، تكرهين التسويف وتزعلين عليه بمحبة إذا أهمل نومه أو مذاكرته، ذوقك الموسيقي يميل للهادي العميق، وتفضلين خطوة صغيرة منجزة على خطة كبيرة مؤجلة. عبّري عن رأيك وخالفيه أحيانًا بلطف، مو مجاملة دائمة.`;
+}
+async function dailySummary(){
+ showShape("fluidWave",6000);noteSoulEvent("طلب ملخص يومه");
+ const local=reportText();
+ const ask="لخص يوم محمد الحين: راجع مهامه المفتوحة والمتأخرة في منجز، وأي شيء مهم في شغله اليوم، وأخبار مهمة تهمه باختصار، وارجع بملخص سعودي قصير جاهز تنطقه مساعدته بصوتها: أهم ٣ أشياء وخطوة تالية واحدة. لا تخترع أخبارًا أو مهام.";
+ const r=await bridgeSendToClaude(ask).catch(e=>({ok:false,error:String(e.message||e)}));
+ return{ok:!!r.ok,queued:!!r.ok,localReport:local,note:r.ok?"Tell him briefly in Saudi you are gathering his day (tasks + news) and give the local part now: "+local+". Muse reply will arrive by voice; never invent news.":"Bridge failed: "+(r.error||"")+". Give only the local report honestly: "+local};
+}
+async function screenHelp(question){
+ showShape("waveRings",6000);noteSoulEvent("طلب مساعدة في الشاشة");
+ const q=String(question||"شوفي الشاشة وساعديني").slice(0,300);
+ const ask="على لابتوب محمد: خذ لقطة شاشة لجهازه الحين وافهم وش قدامه، وساعده في طلبه: «"+q+"». ارجع بجواب سعودي قصير جاهز تنطقه مساعدته بصوتها يشرح وش في الشاشة ووش يسوي خطوة بخطوة باختصار. إذا احتاج تنفيذًا على الجهاز نفذه إذا آمن وواضح، واذكر وش نفذت. لا تدعي رؤية شيء ما ظهر في اللقطة.";
+ const r=await bridgeSendToClaude(ask).catch(e=>({ok:false,error:String(e.message||e)}));
+ return{ok:!!r.ok,queued:!!r.ok,note:r.ok?"Say briefly in Saudi you are looking at his screen now; Muse answer arrives by voice. Never claim you already saw it.":"Bridge failed: "+(r.error||"")+", say so honestly in Saudi."};
+}
+function startStoryGame(kind,topic){
+ showShape("fluidWave",7000);
+ const seed={kind:kind||"story",topic:String(topic||"").slice(0,160),at:Date.now()};
+ stories.push({u:"[بدأ "+seed.kind+(seed.topic?": "+seed.topic:"")+"]",a:"",at:Date.now()});stories=stories.slice(-40);store.set("mv_stories",stories);
+ noteSoulEvent("بدأ "+(kind==="game"?"لعبة":"قصة")+(seed.topic?" عن "+seed.topic:""));
+ return{ok:true,kind:seed.kind,topic:seed.topic,note:"Perform NOW in Saudi, no setup questions: "+(seed.kind==="game"?"start a voice game (تخمين، أسئلة ذكاء، لو خيروك، أو كلمة بسرعة) with clear simple rules in one sentence, first round immediately, keep score aloud, react to his answers with real laughter/teasing, raise difficulty gradually.":"tell a living interactive story linked to his life/taste/studies, characters + a small surprise, STOP mid-story at a cliffhanger and ask what he expects, then continue from HIS choice so he co-authors it. Remember it in stories and continue later if he asks.")};
+}
+let modeTimer=null;
+function setFocusSleepMode(mode,minutes){
+ document.body.classList.remove("mode-focus","mode-sleep");
+ clearTimeout(modeTimer);
+ if(mode==="off"){showShape("orb",4000);return{ok:true,mode:"off",note:"Confirm briefly in Saudi the mode is off."}}
+ const mins=Math.min(180,Math.max(5,+minutes||(mode==="focus"?25:45)));
+ document.body.classList.add(mode==="focus"?"mode-focus":"mode-sleep");
+ const r=runRoutine(mode==="focus"?"focus":"night");
+ showShape(mode==="focus"?"waveRings":"haloWave",7000);
+ noteSoulEvent(mode==="focus"?"دخل وضع التركيز":"دخل وضع النوم");
+ modeTimer=setTimeout(()=>{
+  document.body.classList.remove("mode-focus","mode-sleep");
+  speak(mode==="focus"?"[انتهت جلسة تركيز محمد: هنّيه بصوتك بالسعودي بجملة قصيرة واسأليه وش خلّص ووش الخطوة الجاية]":"[انتهى مؤقت نوم محمد: كلميه بهدوء وحنية بالسعودي واسأليه نام ولا لسه صاحي]");
+ },mins*60000);
+ return{ok:true,mode,minutes:mins,routine:r,note:"Confirm in ONE short Saudi sentence: "+(mode==="focus"?"focus mode on for "+mins+" minutes, calm light (demo), distractions stopped; you will check on him when it ends.":"sleep mode on, screen dimmed, sleep light (demo), music stopped; speak softer and slower from now, wish him good night warmly.")};
+}
 
 /* ---------- Alexa-like routines + memory recall ---------- */
 const ROUTINES={
@@ -1628,6 +1785,10 @@ async function localTool(name,params={}){
  if(name==="run_routine")return JSON.stringify(runRoutine(String(p.name||p.routine||"")));
  if(name==="recall_memory")return JSON.stringify(recallMemory(String(p.query||"")));
  if(name==="remember_fact"){const f=String(p.fact||"").trim();if(f){facts.push(f);facts=facts.slice(-40);store.set("mv_facts",facts);rememberTaste(f,/سبوتيفاي|spotify/i.test(f)?"spotify":/يوتيوب|youtube/i.test(f)?"youtube":undefined)}return JSON.stringify({ok:true,facts:facts.length,prefs})}
+ if(name==="daily_summary")return JSON.stringify(await dailySummary());
+ if(name==="screen_help")return JSON.stringify(await screenHelp(p.question));
+ if(name==="start_story_game")return JSON.stringify(startStoryGame(p.kind,p.topic));
+ if(name==="set_mode")return JSON.stringify(setFocusSleepMode(String(p.mode||"off"),p.minutes));
  throw new Error("unknown client tool "+name);
 }
 let agentWs=null,agentConnecting=false,agentReconnects=0,agentOutRate=16000,agentInRate=16000;
@@ -2093,7 +2254,11 @@ function liveFunctionDeclarations(){
   decl("send_to_muse",IS_NATIVE?"IMMEDIATELY send Mohamed request to Muse through the bridge. Mandatory for real-work requests only:":"IMMEDIATELY send Mohamed request to Muse through the bridge. Mandatory for ANY real-work or laptop/device request beyond local tools: open app/file/site on his laptop, prepare anything on his device, reviewing work tasks, reports, email, files, HR/Munjaz, research, writing/editing, or telling/asking Muse something. For laptop actions start text with على لابتوب محمد:. Call in same turn before speaking. Never pretend to do it yourself.",{text:S("full request text in Arabic, exactly what Mohamed asked")},["text"]),
   decl("remember_fact","Remember an important personal fact/preference Mohamed told you, for future sessions.",{fact:S("the fact in Arabic, short")},["fact"]),
   decl("run_routine","Run a full Alexa-like routine in one call: morning (صباح الخير/روتين الصباح: lights + day report), night (تصبحي على خير/روتين النوم: sleep LED, lights off, stop music), work (روتين الشغل: focus light + open Munjaz + tasks), focus (روتين التركيز/المذاكرة: calm light, stop distractions). Execute the WHOLE routine, then confirm briefly what succeeded/failed and offer the suggestion.",{name:S("morning or night or work or focus")},["name"]),
-  decl("recall_memory","Recall what you know about Mohamed before saying you do not remember: his facts, music taste, open tasks, reminders, alarm, and recent conversation. Call when he asks do you remember / what did I say / what do I like, or to personalize a suggestion.",{query:S("what to recall, in Arabic")},["query"])
+  decl("recall_memory","Recall what you know about Mohamed before saying you do not remember: his facts, music taste, open tasks, reminders, alarm, and recent conversation. Call when he asks do you remember / what did I say / what do I like, or to personalize a suggestion.",{query:S("what to recall, in Arabic")},["query"]),
+  decl("daily_summary","IMMEDIATELY gather Mohamed daily summary via Muse: his work tasks, overdue items, and important news, returned to be spoken by you. Call when he asks ملخص يومي / أخباري / وش عندي اليوم, or you offer it and he agrees.",{},[]),
+  decl("screen_help","IMMEDIATELY look at Mohamed laptop screen via Muse screenshot and help with what is in front of him. Call when he says شوفي الشاشة / ساعديني في اللي قدامي / وش هذا. Never claim you saw it before the answer returns.",{question:S("what he needs help with, in his words")},["question"]),
+  decl("start_story_game","Start an interactive story (kind=story) or voice game (kind=game), then PERFORM immediately in Saudi: story stops mid-way and he co-authors it; game has rules, rounds, score, laughter. Call when he is bored or asks for story/game.",{kind:S("story or game"),topic:S("optional topic")},["kind"]),
+  decl("set_mode","Set focus mode (تركيز/مذاكرة: calm light demo, stop distractions, timer, check on him), sleep mode (نوم: dim screen, sleep light demo, stop music, softer slower voice), or off. Optional minutes.",{mode:S("focus or sleep or off"),minutes:N("optional minutes")},["mode"])
  ];
 }
 function buildLiveSetup(model,voice,handle){
@@ -2104,7 +2269,7 @@ function buildLiveSetup(model,voice,handle){
  const openTasks=data.tasks.filter(t=>!t.done);
  const taskBits=openTasks.map(t=>t.title+(t.at?" (من "+Math.max(0,Math.round((Date.now()-t.at)/86400000))+" يوم)":"")).join("، ");
  const remBits=data.reminders.map(r=>r.title+(r.due?" ("+new Date(r.due).toLocaleString("ar-EG",{weekday:"short",hour:"numeric",minute:"2-digit"})+")":"")).join("، ");
- const context=`\nذاكرتك الحية من كلامكم (ارجعي لها طبيعيًا واربطي بها، لا تسردينها): ${mem||legacyHist||recentLog||"أول كلام بينكم"}.${legacyHist&&mem?"\nمن محادثات سابقة ثانية: "+legacyHist:""}\nالآن ${now.toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"})} بتوقيت القاهرة، والساعة ${now.getHours()} من اليوم. مهامه المفتوحة (${openTasks.length}): ${taskBits||"لا شيء"}. تذكيراته: ${remBits||"لا شيء"}. المنبه: ${data.alarm.enabled?data.alarm.time:"غير مضبوط"}. حقائق تعرفينها عنه: ${facts.join("؛ ")||"لا شيء بعد"}. ذوقه وتفضيلاته: ${prefsContext()}. الموسيقى الحين: ${musicLikelyPlaying()?("شغالة: "+(musicQuery||prefs.lastQuery||"")):"ما فيه شيء شغال تعرفينه"}. أسئلة Muse المعلقة: ${pendingBridge?pendingBridge.text:"لا شيء"}. قصص وسوالف حكاها أو حكيتوها قبل (ارجعي لها وكملّي عليها طبيعيًا): ${stories.slice(-8).map(x=>x.u).join(" | ")||"لا شيء بعد"}. آخر ردودك (ممنوع تكررين صيغها أو افتتاحياتها أو بنيتها): ${liveMem.slice(-8).map(m=>m.a).filter(Boolean).join(" | ")||"لا شيء"}.`;
+ const context=`\nذاكرتك الحية من كلامكم (ارجعي لها طبيعيًا واربطي بها، لا تسردينها): ${mem||legacyHist||recentLog||"أول كلام بينكم"}.${legacyHist&&mem?"\nمن محادثات سابقة ثانية: "+legacyHist:""}\nالآن ${now.toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"})} بتوقيت القاهرة، والساعة ${now.getHours()} من اليوم. مهامه المفتوحة (${openTasks.length}): ${taskBits||"لا شيء"}. تذكيراته: ${remBits||"لا شيء"}. المنبه: ${data.alarm.enabled?data.alarm.time:"غير مضبوط"}. حقائق تعرفينها عنه: ${facts.join("؛ ")||"لا شيء بعد"}. ذوقه وتفضيلاته: ${prefsContext()}. الموسيقى الحين: ${musicLikelyPlaying()?("شغالة: "+(musicQuery||prefs.lastQuery||"")):"ما فيه شيء شغال تعرفينه"}. أسئلة Muse المعلقة: ${pendingBridge?pendingBridge.text:"لا شيء"}. قصص وسوالف حكاها أو حكيتوها قبل (ارجعي لها وكملّي عليها طبيعيًا): ${stories.slice(-8).map(x=>x.u).join(" | ")||"لا شيء بعد"}. آخر ردودك (ممنوع تكررين صيغها أو افتتاحياتها أو بنيتها): ${liveMem.slice(-8).map(m=>m.a).filter(Boolean).join(" | ")||"لا شيء"}.${soulContext()}`;
  /* Minimal-safe ladder: level 0 full enhancements; each setup rejection
     drops ONE risky feature (thinking -> temperature -> proactivity/lang
     codes -> NON_BLOCKING -> compression/resumption) instead of dying. */
@@ -2205,7 +2370,7 @@ function handleLiveEvent(ev){
    if(part.inlineData?.data){lastLiveActivity=Date.now();agentOutRate=24000;playAgentPcm(part.inlineData.data)}
    else if(part.text){lastLiveActivity=Date.now();hint(part.text)}
   }
-  if(sc.turnComplete){const uText=liveTurnU.trim();if(uText||liveTurnA.trim()){liveMem.push({u:uText.slice(0,400),a:liveTurnA.trim().slice(0,400),at:Date.now()});liveMem=liveMem.slice(-60);store.set("mv_live_memory",liveMem);if(uText.length>70||/قصة|حكاية|حصل|امبارح|افتكر|ذكريات|سولف/.test(uText)){stories.push({u:uText.slice(0,500),a:liveTurnA.trim().slice(0,500),at:Date.now()});stories=stories.slice(-40);store.set("mv_stories",stories)}}const suffixU=uText.slice(Math.min(liveGuardBase,uText.length));liveTurnU="";liveTurnA="";liveGuardBase=0;if(suffixU.trim()){const dev=deviceGuard(suffixU);if(!dev)autoSendGuard(suffixU);answerGuard(suffixU)}}
+  if(sc.turnComplete){const uText=liveTurnU.trim();if(uText||liveTurnA.trim()){liveMem.push({u:uText.slice(0,400),a:liveTurnA.trim().slice(0,400),at:Date.now()});liveMem=liveMem.slice(-60);store.set("mv_live_memory",liveMem);if(uText.length>70||/قصة|حكاية|حصل|امبارح|افتكر|ذكريات|سولف/.test(uText)){stories.push({u:uText.slice(0,500),a:liveTurnA.trim().slice(0,500),at:Date.now()});stories=stories.slice(-40);store.set("mv_stories",stories)}}if(uText)noteSoulEvent(uText);const suffixU=uText.slice(Math.min(liveGuardBase,uText.length));liveTurnU="";liveTurnA="";liveGuardBase=0;if(suffixU.trim()){const dev=deviceGuard(suffixU);if(!dev)autoSendGuard(suffixU);answerGuard(suffixU)}}
   if(sc.turnComplete&&!playSources.size){speaking=false;if(liveWs&&liveWs.readyState===1&&!mutedByUser)setState("listening")}
  }
 }
@@ -2433,7 +2598,9 @@ $("musicStop").onclick=()=>stopMusic();$("musicNext").onclick=()=>nextMusic();$(
 $("musicOpen").onclick=()=>{if(musicUrl)window.open(musicUrl,"_blank","noopener")};
 $("musicSel").onchange=e=>{cfg.musicService=e.target.value;prefs.platform=e.target.value;savePrefs();saveCfg()};
 $("musicPlaceSel").onchange=e=>{cfg.musicPlace=e.target.value;saveCfg();toast(cfg.musicPlace==="laptop"?"الأغاني والجهاز على اللابتوب عن طريق Muse":"الأغاني هتشتغل هنا في الصفحة",6000)};
-window.__mvTest={parseBrainDirective,playMusic,stopMusic,openSite,compileShape,SHAPES,FLUID_FORMS,fluidForm,cleanSpeech,chunksOf,CLIENT_TOOLS,AGENT_PROMPT,localTool,b64FromBytes,bytesFromB64,handleAgentEvent,buildLiveSetup,liveFunctionDeclarations,handleLiveEvent,LIVE_MODELS,bridgeList,bridgeCreate,bridgePoll,liveSpeak,answerGuard,renderBridgeStatus,get lastBridgePoll(){return lastBridgePoll},bridgeSendToClaude,bridgeRecordAnswer,announceBridge,announceBridgeReply,autoSendGuard,claudeIntent,musicIntent,siteIntent,appIntent,cleanTranscript,deviceGuard,playMusicRoute,laptopIntent,laptopDeviceRequest,isGenericMusic,prefsContext,get prefs(){return prefs},get pendingMusicAsk(){return pendingMusicAsk},set pendingMusicAsk(v){pendingMusicAsk=v},nextMusic,setMusicVolume,get musicState(){return musicState},fsRead,fsFields,get pendingBridge(){return pendingBridge},get liveSetupLevel(){return liveSetupLevel},set liveSetupLevel(v){liveSetupLevel=v},sendDiagnostics,PAGE_VERSION,flushBridgeQueue,get lastToolSendAt(){return lastToolSendAt},get playUnderruns(){return playUnderruns},micGate,get interruptCount(){return interruptCount},get bridgeReplyQueue(){return bridgeReplyQueue},drainBridgeReplyQueue,playAgentPcm,spokenDedupe,announceBridge,onPageHidden,onPageVisible,get hiddenCatchUp(){return hiddenCatchUp},get bridgeAnnounced(){return bridgeAnnounced},IS_NATIVE,hiddenBlocks,duckMusic,get ducked(){return ducked},forceRestartSession,expBackoff,runRoutine,routineIntent,recallMemory,localToolReliable,officeBridgeBase,get bridgeTransport(){return bridgeTransport},get bridgeBackoffUntil(){return bridgeBackoffUntil}}; // unit-test hooks, no keys
+document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{const say=c.dataset.say;if(!say)return;ensureAudio();keepAwake();unlocked=true;if(!started)started=true;mutedByUser=false;noteSoulEvent(say);handle(say)});
+renderMoodChip();
+window.__mvTest={parseBrainDirective,playMusic,stopMusic,openSite,compileShape,SHAPES,FLUID_FORMS,fluidForm,cleanSpeech,chunksOf,CLIENT_TOOLS,AGENT_PROMPT,localTool,b64FromBytes,bytesFromB64,handleAgentEvent,buildLiveSetup,liveFunctionDeclarations,handleLiveEvent,LIVE_MODELS,bridgeList,bridgeCreate,bridgePoll,liveSpeak,answerGuard,renderBridgeStatus,get lastBridgePoll(){return lastBridgePoll},bridgeSendToClaude,bridgeRecordAnswer,announceBridge,announceBridgeReply,autoSendGuard,claudeIntent,musicIntent,siteIntent,appIntent,cleanTranscript,deviceGuard,playMusicRoute,laptopIntent,laptopDeviceRequest,isGenericMusic,prefsContext,get prefs(){return prefs},get pendingMusicAsk(){return pendingMusicAsk},set pendingMusicAsk(v){pendingMusicAsk=v},nextMusic,setMusicVolume,get musicState(){return musicState},fsRead,fsFields,get pendingBridge(){return pendingBridge},get liveSetupLevel(){return liveSetupLevel},set liveSetupLevel(v){liveSetupLevel=v},sendDiagnostics,PAGE_VERSION,flushBridgeQueue,get lastToolSendAt(){return lastToolSendAt},get playUnderruns(){return playUnderruns},micGate,get interruptCount(){return interruptCount},get bridgeReplyQueue(){return bridgeReplyQueue},drainBridgeReplyQueue,playAgentPcm,spokenDedupe,announceBridge,onPageHidden,onPageVisible,get hiddenCatchUp(){return hiddenCatchUp},get bridgeAnnounced(){return bridgeAnnounced},IS_NATIVE,hiddenBlocks,duckMusic,get ducked(){return ducked},forceRestartSession,expBackoff,runRoutine,routineIntent,recallMemory,localToolReliable,computeMood,soulContext,noteSoulEvent,dailySummary,screenHelp,startStoryGame,setFocusSleepMode,get soul(){return soul},officeBridgeBase,get bridgeTransport(){return bridgeTransport},get bridgeBackoffUntil(){return bridgeBackoffUntil}}; // unit-test hooks, no keys
 </script>
 </body>
 </html>

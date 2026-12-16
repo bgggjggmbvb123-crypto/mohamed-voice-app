@@ -1,5 +1,5 @@
 const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, globalShortcut, powerSaveBlocker, Notification } = require('electron');
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 const path = require('path');
 let win, tray, quitting = false, updateReady=false;
 let autoUpdater=null; try{ autoUpdater=require('electron-updater').autoUpdater; }catch(e){}
@@ -51,40 +51,94 @@ async function playMusic(query, platform){
   if(!r.ok) await shell.openExternal(url);
   return {ok:true,platform:'youtube',query:q,app:'Google Chrome'};
 }
+/* Is the app already running? System Events check NEVER launches it,
+   unlike `tell application "Spotify"` which starts the app. */
+async function appRunning(name){
+  const r = await osa('tell application "System Events" to return (exists process "'+name+'") as string');
+  return /true/i.test(r.out);
+}
+/* Player state + app volume, only when already running. */
+async function playerInfo(name){
+  if(!(await appRunning(name))) return {app:name,running:false,playing:false,volume:null};
+  const r = await osa('tell application "'+name+'" to return (player state as string) & "|" & (sound volume as string)');
+  const [state, vol] = String(r.out||'').trim().split('|');
+  return {app:name,running:true,playing:/playing/i.test(state||''),volume:parseInt(vol)};
+}
+async function setAppVolume(name, v){
+  v = Math.max(0,Math.min(100,Math.round(v)));
+  let r = await osa('tell application "'+name+'" to set sound volume to '+v);
+  if(!r.ok) r = await osa('tell application "'+name+'" to set sound volume to '+v); // retry once
+  return r.ok;
+}
 async function musicControl(action, value){
   if(action==='volume'){
     const v = Math.max(0,Math.min(100,Number(value)||50));
-    const r = await osa('set volume output volume '+v);
-    await osa('try\ntell application "Spotify" to set sound volume to '+v+'\nend try');
+    const r = await osa('set volume output volume '+v); // explicit user volume command only
+    if(await appRunning('Spotify')) await setAppVolume('Spotify', v);
     return {ok:r.ok,action,volume:v};
   }
   if(action==='next'){
-    let r = await osa('tell application "Spotify" to next track');
-    if(!r.ok) r = await osa('tell application "Music" to next track');
-    return {ok:r.ok,action};
+    for(const name of ['Spotify','Music']){
+      const info = await playerInfo(name);
+      if(info.playing){ const r = await osa('tell application "'+name+'" to next track'); return {ok:r.ok,action,app:name}; }
+    }
+    return {ok:false,action,error:'nothing playing'};
   }
-  // stop/pause both players
-  await osa('try\ntell application "Spotify" to pause\nend try');
-  await osa('try\ntell application "Music" to pause\nend try');
-  return {ok:true,action:'stop'};
+  // stop/pause: only players that are actually running (never launch one)
+  let paused = [];
+  for(const name of ['Spotify','Music']){
+    if(await appRunning(name)){ const r = await osa('tell application "'+name+'" to pause'); if(r.ok) paused.push(name); }
+  }
+  return {ok:true,action:'stop',paused};
 }
-let duckedFrom=null, duckTimer=null;
-async function duck(on){
-  if(on){
-    if(duckedFrom!==null) return {ok:true,ducked:true};
-    const cur=await osa('output volume of (get volume settings)');
-    duckedFrom=parseInt(cur.out)||60;
-    const target=Math.max(8,Math.round(duckedFrom*0.25));
-    await osa('set volume output volume '+target);
-    await osa('try\ntell application "Spotify" to set sound volume to '+target+'\nend try');
-    clearTimeout(duckTimer); duckTimer=setTimeout(()=>duck(false),45000);
-    return {ok:true,ducked:true,from:duckedFrom,to:target};
+/* Ducking (fixed): ONLY if Spotify and/or Music is actually PLAYING right
+   now, and only that app's own volume — system volume is never touched,
+   and a non-running app is never launched just to check/duck it.
+   Nothing playing -> no duck at all. Restore is exact (recorded per app)
+   and happens on unduck, on the 45s safety timer, and synchronously on
+   quit. Calls are serialized so on/off can never race. */
+let duckState=null, duckTimer=null, duckChain=Promise.resolve();
+async function duckOn(){
+  if(duckState){ clearTimeout(duckTimer); duckTimer=setTimeout(()=>duck(false),45000); return {ok:true,ducked:true,apps:duckState.map(d=>d.app)}; }
+  const infos = await Promise.all([playerInfo('Spotify'), playerInfo('Music')]);
+  const playing = infos.filter(i=>i.playing && Number.isFinite(i.volume) && i.volume>12);
+  if(!playing.length) return {ok:true,ducked:false,reason:'nothing playing'};
+  duckState = playing.map(i=>({app:i.app,from:i.volume,to:Math.max(5,Math.round(i.volume*0.25))}));
+  const results = await Promise.all(duckState.map(async d=>({app:d.app,from:d.from,to:d.to,ok:await setAppVolume(d.app,d.to)})));
+  duckState = duckState.filter((d,idx)=>results[idx].ok);
+  if(!duckState.length) return {ok:false,ducked:false,error:'could not lower app volume',results};
+  clearTimeout(duckTimer); duckTimer=setTimeout(()=>duck(false),45000);
+  return {ok:true,ducked:true,results};
+}
+async function duckOff(){
+  clearTimeout(duckTimer);
+  if(!duckState) return {ok:true,ducked:false};
+  const restore = duckState; duckState = null;
+  const results = [];
+  for(const d of restore){
+    // Restore even if paused meanwhile (next play must be normal), but
+    // never relaunch an app Mohamed quit in the meantime.
+    if(await appRunning(d.app)) results.push({app:d.app,restored:d.from,ok:await setAppVolume(d.app,d.from)});
+    else results.push({app:d.app,restored:d.from,ok:true,skipped:'app not running'});
   }
-  if(duckedFrom===null) return {ok:true,ducked:false};
-  const restore=duckedFrom; duckedFrom=null; clearTimeout(duckTimer);
-  await osa('set volume output volume '+restore);
-  await osa('try\ntell application "Spotify" to set sound volume to '+restore+'\nend try');
-  return {ok:true,ducked:false,restored:restore};
+  return {ok:results.every(r=>r.ok),ducked:false,results};
+}
+function duck(on){
+  const run = () => (on ? duckOn() : duckOff()).catch(e=>({ok:false,error:String(e&&e.message||e)}));
+  duckChain = duckChain.then(run, run);
+  return duckChain;
+}
+/* Quit path: async restore may not finish before exit, so do it sync. */
+function restoreDuckSync(){
+  clearTimeout(duckTimer);
+  if(!duckState) return;
+  const restore = duckState; duckState = null;
+  for(const d of restore){
+    try{
+      const running = execFileSync('osascript',['-e','tell application "System Events" to return (exists process "'+d.app+'") as string'],{timeout:3000}).toString();
+      if(/true/i.test(running)) execFileSync('osascript',['-e','tell application "'+d.app+'" to set sound volume to '+d.from],{timeout:3000});
+    }catch(e){}
+  }
 }
 function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webContents.send('update:status',{status,version:info&&info.version||'',message:info&&info.message||''}); }catch(e){} }
 function setupAutoUpdate(){
@@ -148,5 +202,5 @@ app.whenReady().then(() => {
   tray.on('click', () => { win.show(); win.focus(); win.webContents.send('device:wake'); });
   app.on('activate', () => { win.show(); });
 });
-app.on('before-quit', () => { quitting = true; try{globalShortcut.unregisterAll();}catch(e){} });
+app.on('before-quit', () => { quitting = true; restoreDuckSync(); try{globalShortcut.unregisterAll();}catch(e){} });
 app.on('window-all-closed', () => { /* stay in tray/background */ });

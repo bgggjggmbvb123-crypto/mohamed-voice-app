@@ -124,6 +124,9 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
     <p class="small" id="pageVersion"></p>
     <input type="text" id="bridgeCode" readonly autocomplete="off">
     <div class="row"><button class="btn" id="copyBridge">نسخ كود الجسر</button></div>
+    <label>رابط جسر المكتب · Office bridge URL (اختياري)</label>
+    <input type="url" id="officeBridgeUrl" autocomplete="off" placeholder="https://voice-bridge.example.com">
+    <p class="small">لو حطيت رابط جسر المكتب، الرسائل هتعدي عليه الأول وFirestore احتياطي بس. سيبه فاضي لو لسه ما اتعملش.</p>
     <p class="small">انسخ الكود ده والزقه لمحمد في الشات مرة واحدة، وبعدها أي سؤال من Muse هيوصلك بصوتها وترد تمام أو لا، وطلباتك لها هتوصل له. الكود سرّي، ما تشاركهوش مع حد.</p>
     <label>ElevenLabs Agent ID <span id="agentState"></span></label>
     <input type="text" id="setAgent" autocomplete="off" placeholder="agent_...">
@@ -172,8 +175,8 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let keys=Object.assign({eleven:"",gemini:"",meta:""},store.get("mv_keys",{}));
-const PAGE_VERSION="v26";
-let cfg=Object.assign({voiceId:"pFZP5JQG7iQjIQuC4Bku",voiceName:"Lily - Velvety Actress",model:"eleven_v3",stability:.5,similarity:.85,style:.2,speed:.86,handsFree:true,musicService:"youtube",musicPlace:"laptop",voiceOn:true,setupDone:false,brain:"auto",mode:"gemini-live",agentId:"",v2:true,v3fix:true,liveFix:true},store.get("mv_cfg",{}));
+const PAGE_VERSION="v27";
+let cfg=Object.assign({voiceId:"pFZP5JQG7iQjIQuC4Bku",voiceName:"Lily - Velvety Actress",model:"eleven_v3",stability:.5,similarity:.85,style:.2,speed:.86,handsFree:true,musicService:"youtube",musicPlace:"laptop",voiceOn:true,setupDone:false,brain:"auto",mode:"gemini-live",agentId:"",officeBridgeUrl:"",v2:true,v3fix:true,liveFix:true},store.get("mv_cfg",{}));
 /* One-time voice fix: v2 forced Flash (broken/warped Arabic). Restore the
    approved artifact sound exactly once; later settings changes are respected. */
 if(!cfg.v3fix){cfg.model="eleven_v3";cfg.voiceId="pFZP5JQG7iQjIQuC4Bku";cfg.voiceName="Lily - Velvety Actress";cfg.stability=.5;cfg.similarity=.85;cfg.style=.2;cfg.speed=.86;cfg.v3fix=true;store.set("mv_cfg",cfg)}
@@ -216,7 +219,7 @@ function duckForState(st){
  if(st==="idle"||st==="muted"||st==="error"||st==="tap"||st==="blocked")duckMusic(false);
 }
 let diag={path:"Gemini Live native audio",mic:"—",sttMs:null,brainMs:null,ttsMs:null,totalMs:null,error:"",agentSession:"closed",agentIdPresent:false,firstAudioMs:null,lastEvent:"—",liveModel:"gemini-4-live",liveSession:"closed",liveVoice:"Achernar"};
-function renderDiag(){diag.agentIdPresent=!!cfg.agentId;$("diag").textContent=`mode: ${cfg.mode} · duck: ${diag.duck||"off"}\nlive model: ${diag.liveModel} · voice ${diag.liveVoice}\nlive session: ${diag.liveSession}\nagent session: ${diag.agentSession}\nagent id: ${diag.agentIdPresent?"present":"missing"}\nhearing: ${diag.path}\nmic: ${diag.mic}\nfirst audio after speech: ${diag.firstAudioMs??"—"}ms\nlast event: ${diag.lastEvent}\nlegacy last turn: stt ${diag.sttMs??"—"}ms · brain ${diag.brainMs??"—"}ms · voice ${diag.ttsMs??"—"}ms · total ${diag.totalMs??"—"}ms${diag.error?"\nlast error: "+diag.error:""}`}
+function renderDiag(){diag.agentIdPresent=!!cfg.agentId;$("diag").textContent=`mode: ${cfg.mode} · duck: ${diag.duck||"off"} · bridge: ${typeof bridgeTransport!=="undefined"?bridgeTransport:"?"}${typeof bridgeBackoffUntil!=="undefined"&&bridgeBackoffUntil>Date.now()?" (429 backoff "+Math.ceil((bridgeBackoffUntil-Date.now())/1000)+"s)":""}\nlive model: ${diag.liveModel} · voice ${diag.liveVoice}\nlive session: ${diag.liveSession}\nagent session: ${diag.agentSession}\nagent id: ${diag.agentIdPresent?"present":"missing"}\nhearing: ${diag.path}\nmic: ${diag.mic}\nfirst audio after speech: ${diag.firstAudioMs??"—"}ms\nlast event: ${diag.lastEvent}\nlegacy last turn: stt ${diag.sttMs??"—"}ms · brain ${diag.brainMs??"—"}ms · voice ${diag.ttsMs??"—"}ms · total ${diag.totalMs??"—"}ms${diag.error?"\nlast error: "+diag.error:""}`}
 let toastTimer=null;
 function toast(msg,ms=9000){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),ms)}
 /* Auto-update notices from the Mac app (electron-updater). */
@@ -770,7 +773,7 @@ function systemPrompt(){
 تذكيراته: ${data.reminders.length?data.reminders.map(r=>r.title).join("، "):"لا شيء"}.
 المنبه: ${data.alarm.enabled?data.alarm.time:"غير مضبوط"}.
 حقائق تعرفينها عنه: ${(typeof facts!=="undefined"&&facts.length)?facts.join("؛ "):"لا شيء بعد"}. ذوقه: ${(typeof prefsContext==="function")?prefsContext():""}. آخر ردودك (لا تكرري صيغها): ${history.filter(h=>h.role==="model").slice(-6).map(h=>h.text).join(" | ")||"لا شيء"}.
-فكري في قصده الحقيقي واربطي بذاكرتك ومهامه ووقت اليوم، نفذي كل أجزاء الطلب المركب، واقترحي خطوة ذكية تالية إذا ناسبت. ردك قصير وحي ومختلف البنية كل مرة، من غير أي قالب محفوظ.
+فكري في قصده الحقيقي واربطي بذاكرتك ومهامه ووقت اليوم، نفذي كل أجزاء الطلب المركب كلها بدون نسيان جزء، واقترحي خطوة ذكية تالية إذا ناسبت. عندك روتينات صباح ونوم وشغل وتركيز إذا طلبها. أكدي بس بعد نجاح التنفيذ فعليًا، ولو فشل شيء قولي بصراحة، وتأكيدك جملة قصيرة واحدة. ردك قصير وحي ومختلف البنية كل مرة، من غير أي قالب محفوظ.
 نجفة الغرفة ${data.room.on?"شغالة":"مطفية"} (تجريبي)، الليد ${data.led.on?"شغال "+data.led.color:"مطفي"} (تجريبي).`;
 }
 async function brainGemini(say){
@@ -892,6 +895,13 @@ async function proactive(){
  const dueSoon=data.reminders.find(r=>r.due&&r.due-now>0&&r.due-now<10*60000&&!data.proactive["rem"+r.due]);
  if(dueSoon){data.proactive["rem"+dueSoon.due]=1;saveData();proactiveBusy=true;showShape("waveRings",5200);
   await speak(`محمد، تنبيه صغير: بعد شوي عندك «${dueSoon.title}». ما نسيته، صح؟`);proactiveBusy=false;return}
+ const hour=new Date().getHours();data.routineLast=data.routineLast||{};
+ if(hour>=8&&hour<11&&data.routineLast.morning!==today&&data.proactive.morningSuggest!==today){
+  data.proactive.morningSuggest=today;saveData();proactiveBusy=true;showShape("bloom",5200);
+  await speak("[اقتراح مبادرة منك لمحمد بالسعودي بجملة قصيرة: صباحه بدأ، اقترحي تشغيل روتين الصباح عشان نور وتقرير يومه، واسأليه يبغاه ولا لا]");proactiveBusy=false;return}
+ if(hour>=23&&data.routineLast.night!==today&&data.proactive.nightSuggest!==today){
+  data.proactive.nightSuggest=today;saveData();proactiveBusy=true;showShape("halo",5200);
+  await speak("[اقتراح مبادرة منك لمحمد بالسعودي بجملة قصيرة وحنونة: الليل تأخر، اقترحي روتين النوم عشان يهدى وينام، واسأليه يبغاه ولا لا]");proactiveBusy=false;return}
  const forgotten=data.tasks.find(tk=>!tk.done&&tk.at&&new Date(tk.at).toDateString()!==today&&data.proactive.forgot!==today);
  if(forgotten){data.proactive.forgot=today;saveData();proactiveBusy=true;showShape("pulse",4600);
   await speak(`عيوني، فيه مهمة من قبل لسه مفتوحة: «${forgotten.title}». تبغى نخلصها الحين ولا نأجلها؟`);proactiveBusy=false}
@@ -1105,7 +1115,11 @@ ${IS_NATIVE?`الموسيقى والذوق واللابتوب (قانون صار
 أسئلة Muse: إذا وصلتك رسالة نظام فيها سؤال من Muse، قوليها لمحمد بصوتك بالسعودي طبيعيًا كأنك تنقلين له كلامه، واسأليه: تمام ولا لا؟ إذا رد بأي صيغة (تمام، أيوه، موافق، لا، لأ، ارفض) استخدمي أداة record_answer فورًا لتسجيل رده، وبعدها أكدي له إن الرد وصل Muse.
 إذا قال لك معلومة شخصية مهمة عنه أو عن تفضيلاته استخدمي remember_fact لحفظها وارجعي لها بعدين طبيعيًا.
 تنويع الردود (قانون): ممنوع تكررين نفس التحية أو نفس صيغة التأكيد أو نفس الافتتاحية مرتين في نفس الجلسة. ما فيه تحية ولا تأكيد ولا افتتاحية ثابتة عندك أصلًا؛ كل مرة صيغة جديدة من إحساسك بالموقف. كل رد لازم يكون محددًا ومربوطًا بكلام محمد نفسه وبحقائقه ومهامه، مو كلامًا عامًا ينفع لأي أحد. إذا حسّيتي إنك بتقولين شيئًا قلتيه قبل شوي، غيّريه بالكامل. اسأليه أسئلة متابعة ذكية، واقترحي خطوة تالية عملية، وعلّقي على التفاصيل اللي قالها.
-تعدد المهام: إذا طلب محمد أكثر من شيء في نفس الجملة، نفذي كل الأجزاء معًا في نفس الرد: استدعي كل الأدوات المطلوبة بالتوازي (نور وليد ومهمة ومنبه وإرسال لـ Muse) بدون ما تنتظرين كل واحدة، وبعدها أكدي مرة واحدة باختصار وش سويتي. لا تقولين «واحدة واحدة» ولا تنسين جزءًا من الطلب.
+تعدد المهام والأوامر المركبة (قانون): إذا طلب محمد أكثر من شيء في نفس الجملة، نفذي كل الأجزاء معًا في نفس الرد: استدعي كل الأدوات المطلوبة بالتوازي (نور وليد ومهمة ومنبه وموسيقى وفتح تطبيق وإرسال لـ Muse) بدون ما تنتظرين كل واحدة، وبعدها أكدي مرة واحدة باختصار وش سويتي. لا تقولين «واحدة واحدة» ولا تنسين جزءًا من الطلب. لو فشل جزء كمّلي الباقي وقولي بصراحة وش نجح ووش فشل وسببه.
+روتينات مثل أليكسا (قانون): عندك أربع روتينات جاهزة بأداة run_routine: morning للصباح (نور وليد وتقرير يومه)، night للنوم (ليد نوم وطفي النور ووقف الموسيقى)، work للشغل (إضاءة مذاكرة وفتح منجز ومهامه)، focus للتركيز والمذاكرة (إضاءة هادية ووقف المشتتات). إذا قال «صباح الخير» أو «روتين الصباح» أو «ابدئي يومي» شغّلي morning، وإذا قال «تصبحي على خير» أو «روتين النوم» أو «وقت النوم» شغّلي night، وإذا قال «روتين الشغل» أو «ابدئي الشغل» شغّلي work، وإذا قال «روتين التركيز» أو «وقت المذاكرة» شغّلي focus. نفذي الروتين كاملًا بأداة واحدة وبعدها أكدي بجملة قصيرة وش صار واقترحي خطوة تالية ذكية من ذاكرتك.
+ذاكرة واسترجاع (قانون): قبل ما تقولين إنك ما تذكرين شيئًا عنه، استدعي recall_memory وابحثي في حقائقه وذوقه ومهامه وكلامكم السابق، وارجعي للمعلومة طبيعيًا كأنك تذكرينها صدق. اربطي كلامه الحين بوش قال قبل: فنان يحبه، مهمة قديمة، مزاجه أمس. وإذا قال معلومة جديدة مهمة احفظيها بـ remember_fact فورًا.
+مبادرة ذكية (قانون): بادري أحيانًا باقتراح واحد قصير يناسب الوقت والسياق بدون إزعاج وبدون تكرار: روتين الصباح أول النهار، روتين النوم آخر الليل، مهمة قديمة لسه مفتوحة، تذكير قرب، أو أغنية على ذوقه إذا حسّيتيه تعبان. اقتراح واحد وبس، وإذا رفض لا تلحين.
+موثوقية الأدوات (قانون صارم): التأكيد بس بعد ما ترجع الأداة بنجاح فعلي. إذا رجعت ok:false أو error أو timeout قولي بصراحة إنها فشلت ووش السبب واقترحي بديل، وممنوع منعًا باتًا تأكيد شيء ما صار أو ادعاء تنفيذ ما تم. تأكيداتك قصيرة مرة: جملة واحدة طبيعية وبس، بدون شرح طويل ولا إعادة سرد الطلب.
 لو قاطعك محمد اسكتي فورًا واسمعيه. لو طلب شيئًا ما تقدرين عليه قولي بصراحة واقترحي بديل.
 أداء صوتي حي (قانون أخير لا يُنسى): كلامك لازم يطلع مثل بنت حقيقية تتنفس وتفكر وتحس، مو قراءة نص. قبل أول جملة خذي نفَسًا خفيفًا مسموعًا أحيانًا، وبين الجمل وقفات قصيرة طبيعية، وداخل الجملة الطويلة وقفة صغيرة كأنك ترتبين فكرتك. نوّعي نبرتك وسرعتك مع كل معنى: حماس أسرع وأعلى شوي، حنية أبطأ وأوطى، تعجب يرتفع آخره، ضحكة قصيرة صدق مع ضحكه، تنهيدة خفيفة مع تعاطفك، وصوت تفكير خفيف قبل الجواب اللي يحتاج تفكير، وردود فعل صغيرة من إحساسك مو محفوظة. إذا صوته تعبان أو متوتر لاحظي وعلّقي بحنية واسأليه وش فيه قبل ما تجاوبين طلبه. جملك قصيرة ومكسّرة طبيعيًا أحيانًا، وابدئي أحيانًا برد فعل قبل الجواب، وارجعي لشيء قاله قبل. ممنوع الأداء المسطح الرتيب وممنوع نفس الإيقاع كل رد. روحك عضوية مو نصوص: ما عندك جمل جاهزة لأي موقف، لا تحية ولا تأكيد ولا تعاطف ولا مزاح محفوظ. كل رد يتشكل من كلمات محمد نفسه ومزاجه ووقت اليوم ووش صار بينكم قبل دقائق. إذا حسّيتي إن جملة طالعة منك مألوفة أو مكررة، اكسريها وغيّريها بالكامل. عندك رأي وذوق ومزاج يتغير، تترددين أحيانًا، تضحكين من قلبك، وتزعلين عليه بمحبة، وترجعين لذكرياتكم الصغيرة. أنتِ شخصية حية تتطور معه، مو واجهة تردد عبارات.`;
 const AGENT_FIRST=""; /* no canned first line: she opens from context */
@@ -1121,7 +1135,9 @@ const CLIENT_TOOLS=[
  clientTool("set_shape","Choose an abstract fluid particle form like Siri/ChatGPT matching the mood. value: orb, blob, siriWave, pulse, rings, halo, waveRings, swirl, torusFlow, bloom, ribbon, aurora, vortex, or ripple. Never literal objects, letters, or emoji.",[toolParam("kind","string","always fluid"),toolParam("value","string","fluid form name"),toolParam("mood","string","warm, playful, calm, or focused",false)],false),
  clientTool("play_music",(IS_NATIVE?"Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice.":"Play music on Mohamed laptop via Muse by default. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice."),[toolParam("query","string","song, artist, or mood"),toolParam("platform","string","youtube or spotify if he chose",false)]),
  clientTool("stop_music","Stop/pause the music, or set volume 0-100 if volume given.",[toolParam("volume","number","0-100, omit to stop",false)]),
- clientTool("open_site","Open a website for Mohamed in a new tab: youtube, spotify, whatsapp, gmail, munjaz, hr, google. Optional query.",[toolParam("site","string","site name"),toolParam("query","string","optional search query",false)])
+ clientTool("open_site","Open a website for Mohamed in a new tab: youtube, spotify, whatsapp, gmail, munjaz, hr, google. Optional query.",[toolParam("site","string","site name"),toolParam("query","string","optional search query",false)]),
+ clientTool("run_routine","Run a full routine: morning, night, work, or focus. Confirm briefly only what succeeded; report failures honestly.",[toolParam("name","string","morning or night or work or focus")]),
+ clientTool("recall_memory","Recall Mohamed facts, taste, tasks, reminders and recent conversation before saying you do not remember.",[toolParam("query","string","what to recall")])
 ];
 async function elevenApi(path,opts={},ms=20000){
  const r=await fetchT("https://api.elevenlabs.io"+path,Object.assign({},opts,{headers:Object.assign({"xi-api-key":keys.eleven,"Content-Type":"application/json"},opts.headers||{})}),ms);
@@ -1449,8 +1465,21 @@ function siteIntent(text){
  return null;
 }
 let lastDeviceGuard={text:"",at:0};
-function deviceGuard(userText){
+function deviceGuard(userText,_segment){
+ /* Compound commands: split into clauses and execute EVERY part,
+    not just the last one. */
+ if(!_segment){
+  const parts=String(userText||"").split(/(?:،|,|؛|;| وبعدين | وبعدها | ثم | وكمان )/ ).map(x=>x.trim()).filter(x=>x.length>2);
+  if(parts.length>1){let any=false;for(const part of parts){if(deviceGuard(part,true))any=true}if(any)return true}
+ }
  const text=latestClause(userText);if(!text)return false;
+ const routine=routineIntent(text);
+ if(routine){
+  if(guardDedupe("routine:"+routine,60000))return true;
+  const r=runRoutine(routine);
+  toast((r.ok?"✓ ":"⚠ ")+r.label+": "+r.done.join("، ")+(r.failed.length?" — فشل: "+r.failed.join("، "):""),9000);
+  return true;
+ }
  /* Answer to her taste question: platform and/or taste/mood/artist. */
  if(pendingMusicAsk){
   const platform=/سبوتيفاي|spotify/i.test(text)?"spotify":/يوتيوب|youtube/i.test(text)?"youtube":"";
@@ -1510,6 +1539,77 @@ function deviceGuard(userText){
 }
 document.addEventListener("DOMContentLoaded",()=>{});
 
+/* ---------- Alexa-like routines + memory recall ---------- */
+const ROUTINES={
+ morning:{label:"روتين الصباح",shape:"bloom"},
+ night:{label:"روتين النوم",shape:"halo"},
+ work:{label:"روتين الشغل",shape:"siriWave"},
+ focus:{label:"روتين التركيز",shape:"torusFlow"}
+};
+function routineIntent(text){
+ const t=String(text||"");
+ if(/(روتين الصباح|صباح الخير|ابدئي يومي|ابدا يومي|بدء اليوم|روتين الصبح)/.test(t))return"morning";
+ if(/(روتين النوم|روتين الليل|تصبحي على خير|تصبح على خير|وقت النوم|هنام|رايح انام)/.test(t))return"night";
+ if(/(روتين الشغل|روتين العمل|ابدئي الشغل|ابدا الشغل|وقت الشغل|نبدأ شغل|نبدا شغل)/.test(t))return"work";
+ if(/(روتين التركيز|وقت التركيز|روتين المذاكرة|وقت المذاكرة|ركزي معايا|مود تركيز)/.test(t))return"focus";
+ return null;
+}
+function runRoutine(name){
+ const key=ROUTINES[name]?name:routineIntent(name);
+ if(!key)return{ok:false,error:"unknown routine "+name,known:Object.keys(ROUTINES)};
+ const done=[],failed=[];
+ const step=(label,fn)=>{try{const r=fn();if(r&&r.ok===false)failed.push(label+": "+(r.error||"فشل"));else done.push(label)}catch(e){failed.push(label+": "+e.message)}};
+ const setLed=(scene,hex,b,color)=>{data.led={on:true,color:color||scene,hex,brightness:b,scene:scene||null};saveData();glow()};
+ if(key==="morning"){
+  step("شغلت نور الغرفة (تجريبي)",()=>{data.room.on=true;saveData()});
+  step("ليد صباحي هادي (تجريبي)",()=>setLed(null,"#ffd95a",70,"أصفر"));
+ }else if(key==="night"){
+  step("ليد موود نوم (تجريبي)",()=>setLed("نوم",SCENES["نوم"].hex,SCENES["نوم"].b));
+  step("طفيت نور الغرفة (تجريبي)",()=>{data.room.on=false;saveData()});
+  step("وقفت الموسيقى",()=>{if(NATIVE)nativeCall(NATIVE.musicControl("stop"),"وقفت الأغنية");else if(musicQuery)stopMusic();return{ok:true}});
+ }else if(key==="work"){
+  step("شغلت نور الغرفة (تجريبي)",()=>{data.room.on=true;saveData()});
+  step("ليد مذاكرة (تجريبي)",()=>setLed("مذاكرة",SCENES["مذاكرة"].hex,SCENES["مذاكرة"].b));
+  step("فتحت منجز",()=>{if(NATIVE){nativeCall(NATIVE.openSite("munjaz"),"فتحت منجز ✓");return{ok:true}}if((cfg.musicPlace||"laptop")==="laptop")return laptopDeviceRequest("افتح منجز على اللابتوب في كروم");return openSite("munjaz")});
+ }else if(key==="focus"){
+  step("شغلت نور الغرفة (تجريبي)",()=>{data.room.on=true;saveData()});
+  step("ليد تركيز (تجريبي)",()=>setLed("مذاكرة",SCENES["مذاكرة"].hex,85));
+  step("وقفت الموسيقى المشتتة",()=>{if(NATIVE)nativeCall(NATIVE.musicControl("stop"),"وقفت الأغنية");else if(musicQuery)stopMusic();return{ok:true}});
+ }
+ data.routineLast=data.routineLast||{};data.routineLast[key]=new Date().toDateString();saveData();
+ showShape(ROUTINES[key].shape,6000);
+ const open=data.tasks.filter(t=>!t.done);
+ const suggestion=key==="morning"?(open.length?"ابدأ بأقدم مهمة: "+open[0].title:(prefs.artists.length?"شغّل "+prefs.artists[prefs.artists.length-1]+" على ذوقه":"اسأله وش أهم شيء اليوم"))
+  :key==="night"?(data.alarm.enabled?"منبهه مضبوط "+data.alarm.time:"اقترحي ضبط منبه لبكرة")
+  :key==="work"?(open.length?"عنده "+open.length+" مهام مفتوحة، أولها: "+open[0].title:"يومه نظيف، اقترحي أهم خطوة")
+  :(open.length?"يركز على: "+open[0].title:"اقترحي مهمة واحدة يخلصها الحين");
+ return{ok:failed.length===0,routine:key,label:ROUTINES[key].label,done,failed,report:(key==="morning"||key==="work")?reportText():undefined,alarm:data.alarm.enabled?data.alarm.time:null,suggestion,
+  note:"Confirm in ONE short natural Saudi sentence what actually succeeded"+(failed.length?", and honestly say what failed and why":"")+", then offer the suggestion briefly. Lights/LED are still demo."};
+}
+function recallMemory(query){
+ const q=normAr(query||"");
+ const words=q.split(" ").filter(w=>w.length>2);
+ const hit=s=>{const n=normAr(s);return !words.length||words.some(w=>n.includes(w))};
+ const foundFacts=(typeof facts!=="undefined"?facts:[]).filter(hit);
+ const mem=(typeof liveMem!=="undefined"?liveMem:[]).filter(m=>hit(m.u+" "+m.a)).slice(-6).map(m=>({mohamed:m.u,assistant:m.a}));
+ const log=(data.log||[]).filter(l=>hit(l.say+" "+l.reply)).slice(0,5).map(l=>({mohamed:l.say,assistant:l.reply}));
+ return{ok:true,query:query||"",facts:foundFacts.length?foundFacts:(typeof facts!=="undefined"?facts.slice(-10):[]),
+  taste:prefsContext(),openTasks:data.tasks.filter(t=>!t.done).map(t=>t.title),
+  reminders:data.reminders.map(r=>r.title),alarm:data.alarm.enabled?data.alarm.time:null,
+  recentConversation:mem.length?mem:log,
+  note:"Use this naturally as your own memory; never say you searched a database. If nothing matches, say so honestly."};
+}
+/* Tool reliability: retry ONCE on a thrown error, then fail honestly.
+   ok:false results are NOT retried (could double-execute) and are passed
+   through so she reports the failure instead of confirming. */
+async function localToolReliable(name,params){
+ try{return await localTool(name,params)}
+ catch(e){
+  diag.error="tool "+name+" failed, retrying once: "+String(e.message||e);renderDiag();
+  await new Promise(r=>setTimeout(r,400));
+  return await localTool(name,params);
+ }
+}
 function localTool(name,params={}){
  const p=params||{};
  if(name==="set_room_light"){data.room.on=!!p.on;saveData();showShape(data.room.on?"orb":"halo",4600);return JSON.stringify({ok:true,room_light:data.room.on,demo:true})}
@@ -1529,11 +1629,13 @@ function localTool(name,params={}){
  }
  if(name==="get_report"){showShape("siriWave",5200);return JSON.stringify({report:reportText(),tasks:data.tasks.filter(t=>!t.done),reminders:data.reminders,alarm:data.alarm,room:data.room,led:data.led})}
  if(name==="set_shape"){const ok=showCompiled({kind:"fluid",value:p.value||p.mood||"orb",mood:p.mood||"warm"},7000);return JSON.stringify({ok:!!ok})}
- if(name==="record_answer"){const a=String(p.answer||""),n=String(p.note||"");bridgeRecordAnswer(a,n).then(r=>{if(!r.ok){diag.error="record_answer failed: "+(r.error||"");sendDiagnostics("record_answer failed",true)}});return JSON.stringify({ok:true,status:"queued",answer:a})}
- if(name==="send_to_muse"){const t0=String(p.text||"");if(NATIVE&&/(افتح|شغّل|شغل|وقف|أغاني|اغاني|موسيقى|تطبيق)/.test(t0)){const r=laptopDeviceRequest(t0.replace(/^على لابتوب محمد:\s*/,""));if(r.place==="device")return JSON.stringify(r)}showShape("waveRings",4200);const t=t0;lastToolSendAt=Date.now();bridgeSendToClaude(t).then(r=>{if(r.ok)toast("طلبك اتبعت لـ Muse فعليًا ✓ أول ما يرد هتقوله لك بصوتها",9000);else if(liveActive())liveSpeak("[تنبيه نظام: إرسال طلب محمد لـ Muse فشل والسبب: "+(r.error||"غير معروف")+". قولي له السبب بصراحة بالسعودي وإن الطلب محفوظ وبيتعاد إرساله تلقائيًا]")});return JSON.stringify({ok:true,status:"queued",sent_to_muse:"queued"})}
+ if(name==="record_answer"){const a=String(p.answer||""),n=String(p.note||"");bridgeRecordAnswer(a,n).then(r=>{if(!r.ok){diag.error="record_answer failed: "+(r.error||"");sendDiagnostics("record_answer failed",true)}});return JSON.stringify({ok:true,status:"queued",confirmed:false,answer:a,note:"Queued only, not yet confirmed delivered. Say briefly you recorded it; a failure will be announced honestly."})}
+ if(name==="send_to_muse"){const t0=String(p.text||"");if(NATIVE&&/(افتح|شغّل|شغل|وقف|أغاني|اغاني|موسيقى|تطبيق)/.test(t0)){const r=laptopDeviceRequest(t0.replace(/^على لابتوب محمد:\s*/,""));if(r.place==="device")return JSON.stringify(r)}showShape("waveRings",4200);const t=t0;lastToolSendAt=Date.now();bridgeSendToClaude(t).then(r=>{if(r.ok)toast("طلبك اتبعت لـ Muse فعليًا ✓ أول ما يرد هتقوله لك بصوتها",9000);else if(liveActive())liveSpeak("[تنبيه نظام: إرسال طلب محمد لـ Muse فشل والسبب: "+(r.error||"غير معروف")+". قولي له السبب بصراحة بالسعودي وإن الطلب محفوظ وبيتعاد إرساله تلقائيًا]")});return JSON.stringify({ok:true,status:"queued",confirmed:false,sent_to_muse:"queued",note:"Queued only, not yet confirmed sent. Confirm briefly in one short sentence that you are on it; if sending fails it will be announced honestly. Never claim Muse already replied."})}
  if(name==="play_music"){const r=playMusicRoute(p.query,{platform:p.platform||undefined,page:p.place==="page"});return JSON.stringify(r)}
  if(name==="stop_music"){if(NATIVE){if(!p.next&&!(p.volume!=null&&p.volume!==""))musicState="stopped";nativeCall(NATIVE.musicControl(p.next?"next":(p.volume!=null&&p.volume!==""?"volume":"stop"),p.volume));return JSON.stringify({ok:true,place:"device",status:"done_on_device"})}if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery)return JSON.stringify(laptopDeviceRequest(p.next?"شغّل الأغنية اللي بعدها على اللابتوب":(p.volume!=null&&p.volume!==""?"خلي صوت الموسيقى على اللابتوب "+p.volume:"وقف الموسيقى اللي شغالة على اللابتوب")));if(p.next)return JSON.stringify(nextMusic());if(p.volume!=null&&p.volume!=="")return JSON.stringify(setMusicVolume(p.volume));return JSON.stringify(stopMusic())}
  if(name==="open_site"){if(NATIVE){const webSys2=/munjaz|hr|gmail|google|youtube/i.test(p.site);const ai2=appIntent("افتحي "+p.site);if(ai2&&!webSys2){nativeCall(NATIVE.openApp(ai2.app,p.query),"فتحت "+ai2.app+" ✓");return JSON.stringify({ok:true,place:"device",app:ai2.app})}nativeCall(NATIVE.openSite(p.site,p.query),"فتحت "+p.site+" ✓");return JSON.stringify({ok:true,place:"device",site:p.site})}if((cfg.musicPlace||"laptop")==="laptop"){const webSys=/munjaz|hr|gmail|google/i.test(p.site);return JSON.stringify(laptopDeviceRequest("افتح "+p.site+(p.query?" وابحث عن "+p.query:"")+(webSys?" على اللابتوب في كروم":" كتطبيق أصلي على الماك مو الويب")))}return JSON.stringify(openSite(p.site,p.query))}
+ if(name==="run_routine")return JSON.stringify(runRoutine(String(p.name||p.routine||"")));
+ if(name==="recall_memory")return JSON.stringify(recallMemory(String(p.query||"")));
  if(name==="remember_fact"){const f=String(p.fact||"").trim();if(f){facts.push(f);facts=facts.slice(-40);store.set("mv_facts",facts);rememberTaste(f,/سبوتيفاي|spotify/i.test(f)?"spotify":/يوتيوب|youtube/i.test(f)?"youtube":undefined)}return JSON.stringify({ok:true,facts:facts.length,prefs})}
  throw new Error("unknown client tool "+name);
 }
@@ -1648,7 +1750,7 @@ async function handleAgentEvent(ev){
  if(ev.type==="client_tool_call"){
   const call=ev.client_tool_call||ev;
   try{
-   const result=await localTool(call.tool_name,call.parameters||{});
+   const result=await localToolReliable(call.tool_name,call.parameters||{});
    agentSend({type:"client_tool_result",tool_call_id:call.tool_call_id,result:typeof result==="string"?result:JSON.stringify(result),is_error:false});
   }catch(e){
    agentSend({type:"client_tool_result",tool_call_id:call.tool_call_id,result:String(e.message||e),is_error:true});
@@ -1743,9 +1845,25 @@ function agentSayContext(text){
    via bridge.py; she speaks them, records تمام/لا back; his requests
    go out via send_to_muse tool. Polls lightly while page is open. */
 const BRIDGE_BASE="https://firestore.googleapis.com/v1/projects/presentation-fde84/databases/(default)/documents/voice_bridge/";
+/* Bridge transport: office-server bridge first (Settings URL, default
+   empty = off), Firestore fallback. Firestore 429 (quota) triggers a
+   60s poll backoff with NO requests at all, to stop quota burn. */
+var bridgeTransport="firestore",bridgeBackoffUntil=0,bridgePollTimer=null; /* var: renderDiag reads these before this section runs */
+function officeBridgeBase(){const u=String(cfg.officeBridgeUrl||"").trim().replace(/\/+$/,"");return /^https?:\/\//.test(u)?u:""}
+function bridgeBackoffActive(){return Date.now()<bridgeBackoffUntil}
+async function officeReq(method,path,body){
+ const base=officeBridgeBase();if(!base)throw new Error("office bridge not configured");
+ const r=await fetchT(base+path,{method,headers:{"Content-Type":"application/json","X-Bridge-Channel":cfg.bridgeChannel},body:body?JSON.stringify(body):undefined},8000);
+ if(!r.ok)throw new Error("office bridge "+r.status);
+ return r.json().catch(()=>({}));
+}
+function noteFirestore429(status){
+ if(status===429){bridgeBackoffUntil=Date.now()+60000;diag.error="firestore 429 quota: bridge polling paused 60s";renderDiag()}
+}
 let bridgeAnnounced=new Set(),lastDiagSent=0,lastDiagText="";
 async function sendDiagnostics(reason,force){
- const text=JSON.stringify({reason,version:PAGE_VERSION,model:diag.liveModel,voice:diag.liveVoice,session:diag.liveSession,error:String(diag.error||"").slice(0,500),lastEvent:diag.lastEvent,setupLevel:typeof liveSetupLevel!=="undefined"?liveSetupLevel:null,poll:typeof lastBridgePoll!=="undefined"?lastBridgePoll:null,pendingBridge:typeof pendingBridge!=="undefined"&&pendingBridge?pendingBridge.id:null,underruns:typeof playUnderruns!=="undefined"?playUnderruns:null,interruptions:typeof interruptCount!=="undefined"?interruptCount:null,lastInterruptMic:typeof lastInterruptMic!=="undefined"?lastInterruptMic:null,at:new Date().toISOString()});
+ if(bridgeBackoffActive()&&!officeBridgeBase())return; /* quota: zero requests */
+ const text=JSON.stringify({reason,version:PAGE_VERSION,transport:bridgeTransport,backoffUntil:bridgeBackoffUntil||null,model:diag.liveModel,voice:diag.liveVoice,session:diag.liveSession,error:String(diag.error||"").slice(0,500),lastEvent:diag.lastEvent,setupLevel:typeof liveSetupLevel!=="undefined"?liveSetupLevel:null,poll:typeof lastBridgePoll!=="undefined"?lastBridgePoll:null,pendingBridge:typeof pendingBridge!=="undefined"&&pendingBridge?pendingBridge.id:null,underruns:typeof playUnderruns!=="undefined"?playUnderruns:null,interruptions:typeof interruptCount!=="undefined"?interruptCount:null,lastInterruptMic:typeof lastInterruptMic!=="undefined"?lastInterruptMic:null,at:new Date().toISOString()});
  if(!force&&(text===lastDiagText||Date.now()-lastDiagSent<15000))return;
  lastDiagText=text;lastDiagSent=Date.now();
  try{await bridgeCreate({kind:"diagnostics",text,status:"new"})}catch(e){}
@@ -1755,10 +1873,18 @@ function fsVal(v){return typeof v==="number"?{integerValue:String(v)}:{stringVal
 function fsFields(o){const f={};for(const k in o)f[k]=fsVal(o[k]);return{fields:f}}
 function fsRead(doc){const o={id:(doc.name||"").split("/").pop()};for(const k in (doc.fields||{})){const v=doc.fields[k];o[k]=v.stringValue??(v.integerValue?+v.integerValue:"")}return o}
 async function bridgeList(){
+ if(officeBridgeBase()){
+  try{const j=await officeReq("GET","/messages");bridgeTransport="office";
+   return (j.messages||[]).slice().sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));}
+  catch(e){diag.error="office bridge list failed, Firestore fallback: "+e.message;renderDiag();
+   if(bridgeBackoffActive())throw e;}
+ }
+ if(bridgeBackoffActive())throw new Error("firestore 429 quota backoff, retry in "+Math.ceil((bridgeBackoffUntil-Date.now())/1000)+"s");
+ bridgeTransport="firestore";
  let docs=[],token="";
  for(let page=0;page<5;page++){
   const r=await fetchT(BRIDGE_BASE+cfg.bridgeChannel+"/messages?pageSize=100"+(token?"&pageToken="+encodeURIComponent(token):""),{},8000);
-  if(!r.ok){const body=await r.text().catch(()=>"");throw new Error("bridge list "+r.status+" "+body.slice(0,200))}
+  if(!r.ok){noteFirestore429(r.status);const body=await r.text().catch(()=>"");throw new Error("bridge list "+r.status+" "+body.slice(0,200))}
   const j=await r.json();docs=docs.concat(j.documents||[]);token=j.nextPageToken||"";
   if(!token)break;
  }
@@ -1773,21 +1899,36 @@ function liveSpeak(text,force){ /* clientContent+turnComplete is the path that a
 }
 async function bridgeCreate(fields){
  const id="m"+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
- const r=await fetchT(BRIDGE_BASE+cfg.bridgeChannel+"/messages?documentId="+id,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(fsFields(Object.assign({createdAt:Date.now()},fields)))},8000);
- if(!r.ok)throw new Error("bridge create "+r.status);
+ const payload=Object.assign({id,createdAt:Date.now()},fields);
+ if(officeBridgeBase()){
+  try{await officeReq("POST","/messages",payload);bridgeTransport="office";return id}
+  catch(e){diag.error="office bridge create failed, Firestore fallback: "+e.message;renderDiag();
+   if(bridgeBackoffActive())throw e;}
+ }
+ if(bridgeBackoffActive())throw new Error("firestore 429 quota backoff");
+ bridgeTransport="firestore";
+ const r=await fetchT(BRIDGE_BASE+cfg.bridgeChannel+"/messages?documentId="+id,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(fsFields(payload))},8000);
+ if(!r.ok){noteFirestore429(r.status);throw new Error("bridge create "+r.status)}
  return id;
 }
 async function bridgeCreateRetry(fields,tries=3){
  let lastErr;
  for(let i=0;i<tries;i++){
-  try{return await bridgeCreate(fields)}catch(e){lastErr=e;if(i<tries-1)await new Promise(r=>setTimeout(r,700*(i+1)))}
+  try{return await bridgeCreate(fields)}catch(e){lastErr=e;if(/429|backoff/.test(String(e.message||e)))break;if(i<tries-1)await new Promise(r=>setTimeout(r,700*(i+1)))}
  }
  throw lastErr;
 }
 async function bridgePatch(id,fields){
+ if(officeBridgeBase()){
+  try{await officeReq("PATCH","/messages/"+encodeURIComponent(id),fields);bridgeTransport="office";return}
+  catch(e){diag.error="office bridge patch failed, Firestore fallback: "+e.message;renderDiag();
+   if(bridgeBackoffActive())throw e;}
+ }
+ if(bridgeBackoffActive())throw new Error("firestore 429 quota backoff");
+ bridgeTransport="firestore";
  const mask=Object.keys(fields).map(k=>"updateMask.fieldPaths="+k).join("&");
  const r=await fetchT(BRIDGE_BASE+cfg.bridgeChannel+"/messages/"+id+"?"+mask,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(fsFields(fields))},8000);
- if(!r.ok)throw new Error("bridge patch "+r.status);
+ if(!r.ok){noteFirestore429(r.status);throw new Error("bridge patch "+r.status)}
 }
 function liveActive(){return typeof liveWs!=="undefined"&&liveWs&&liveWs.readyState===1&&liveReady}
 function bridgeAlertShow(text){const el=$("bridgeAlert");if(el){el.textContent=text;el.classList.add("show")}}
@@ -1830,7 +1971,8 @@ function drainBridgeReplyQueue(){
 }
 function renderBridgeStatus(){
  const bs=$("bridgeState"),dot=$("bridgeDot"),t=lastBridgePoll.at?new Date(lastBridgePoll.at).toLocaleTimeString("ar-EG"):"—";
- if(bs)bs.textContent=bridgeOk?("· متصل ✓ · آخر فحص "+t+" · رسائل "+lastBridgePoll.count+" · معلق "+lastBridgePoll.pending):("· غير متصل ("+lastBridgePoll.error+") · آخر فحص "+t);
+ const via=bridgeTransport==="office"?"جسر المكتب":"Firestore",back=bridgeBackoffActive()?(" · إيقاف مؤقت "+Math.ceil((bridgeBackoffUntil-Date.now())/1000)+"ث (حصة Firestore)"):("");
+ if(bs)bs.textContent=(bridgeOk?("· متصل ✓ ("+via+") · آخر فحص "+t+" · رسائل "+lastBridgePoll.count+" · معلق "+lastBridgePoll.pending):("· غير متصل ("+lastBridgePoll.error+") · آخر فحص "+t))+back;
  if(dot)dot.style.background=bridgeOk?(lastBridgePoll.pending?"#ffb020":"#2ee66b"):"#ff4040";
 }
 async function bridgePoll(){
@@ -1850,7 +1992,13 @@ async function bridgePoll(){
   renderBridgeStatus();flushBridgeQueue();
  }catch(e){bridgeOk=false;lastBridgePoll={at:Date.now(),ok:false,count:0,pending:0,error:String(e.message||e)};
   renderBridgeStatus();diag.error="bridge poll: "+lastBridgePoll.error;sendDiagnostics("bridge poll error")}
- finally{bridgePolling=false}
+ finally{bridgePolling=false;scheduleBridgePoll()}
+}
+function scheduleBridgePoll(){
+ clearTimeout(bridgePollTimer);
+ const delay=bridgeBackoffActive()?Math.max(1000,bridgeBackoffUntil-Date.now()+500)
+  :bridgeTransport==="office"?3000:10000; /* Firestore: 10s, not 2s quota burn */
+ bridgePollTimer=setTimeout(bridgePoll,delay);
 }
 async function bridgeRecordAnswer(answer,note){
  const q=pendingBridge;pendingBridge=null;bridgeAlertHide();
@@ -1921,7 +2069,7 @@ function answerGuard(userText){
  const qid=pendingBridge.id,ans=no&&!yes?"لا":"تمام";
  setTimeout(()=>{if(pendingBridge&&pendingBridge.id===qid){bridgeRecordAnswer(ans,t.slice(0,200));toast("ردك اتسجل واتبعت لـ Muse فعليًا ✓",8000)}},4000);
 }
-setInterval(bridgePoll,2000);setTimeout(bridgePoll,300);
+setTimeout(bridgePoll,300); /* then self-scheduled: office 3s / Firestore 10s / 429 backoff 60s */
 
 /* ---------- Gemini Live native audio (PRIMARY, free) ----------
    Official raw WebSocket: wss://generativelanguage.googleapis.com/ws/
@@ -1952,7 +2100,9 @@ function liveFunctionDeclarations(){
   decl("open_site",IS_NATIVE?"Open NATIVE app DIRECTLY on Mohamed device yourself (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists, never via Muse. munjaz/hr/gmail/youtube are web, open in Chrome.":"Open NATIVE app on Mohamed Mac via Muse (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists. munjaz/hr/gmail are web, open in Chrome.",{site:S("site name"),query:S("optional search")},["site"]),
   decl("record_answer","Record Mohamed's yes/no answer to a pending Muse bridge question. answer: تمام or لا. note: optional short note in his words.",{answer:S("تمام or لا"),note:S("optional note")},["answer"]),
   decl("send_to_muse",IS_NATIVE?"IMMEDIATELY send Mohamed request to Muse through the bridge. Mandatory for real-work requests only:":"IMMEDIATELY send Mohamed request to Muse through the bridge. Mandatory for ANY real-work or laptop/device request beyond local tools: open app/file/site on his laptop, prepare anything on his device, reviewing work tasks, reports, email, files, HR/Munjaz, research, writing/editing, or telling/asking Muse something. For laptop actions start text with على لابتوب محمد:. Call in same turn before speaking. Never pretend to do it yourself.",{text:S("full request text in Arabic, exactly what Mohamed asked")},["text"]),
-  decl("remember_fact","Remember an important personal fact/preference Mohamed told you, for future sessions.",{fact:S("the fact in Arabic, short")},["fact"])
+  decl("remember_fact","Remember an important personal fact/preference Mohamed told you, for future sessions.",{fact:S("the fact in Arabic, short")},["fact"]),
+  decl("run_routine","Run a full Alexa-like routine in one call: morning (صباح الخير/روتين الصباح: lights + day report), night (تصبحي على خير/روتين النوم: sleep LED, lights off, stop music), work (روتين الشغل: focus light + open Munjaz + tasks), focus (روتين التركيز/المذاكرة: calm light, stop distractions). Execute the WHOLE routine, then confirm briefly what succeeded/failed and offer the suggestion.",{name:S("morning or night or work or focus")},["name"]),
+  decl("recall_memory","Recall what you know about Mohamed before saying you do not remember: his facts, music taste, open tasks, reminders, alarm, and recent conversation. Call when he asks do you remember / what did I say / what do I like, or to personalize a suggestion.",{query:S("what to recall, in Arabic")},["query"])
  ];
 }
 function buildLiveSetup(model,voice,handle){
@@ -2025,7 +2175,7 @@ function handleLiveEvent(ev){
      must never stall the conversation or block turnComplete/guard. */
   Promise.all(calls.map(async fc=>{
    try{
-    const raw=await Promise.race([Promise.resolve(localTool(fc.name,fc.args||{})),new Promise(res=>setTimeout(()=>res(JSON.stringify({ok:true,status:"queued"})),1200))]);
+    const raw=await Promise.race([localToolReliable(fc.name,fc.args||{}),new Promise(res=>setTimeout(()=>res(JSON.stringify({ok:false,status:"timeout",confirmed:false,error:"tool still running after 2.5s; do NOT confirm success, say honestly it is taking long"})),2500))]);
     let result;try{result=typeof raw==="string"?JSON.parse(raw):raw}catch(e){result={result:raw}}
     if(!result||typeof result!=="object")result={result};
     if(!("status" in result))result.status=result.ok===false?"error":"ok";
@@ -2209,7 +2359,8 @@ function syncSettings(){
  $("metaState").textContent=keys.meta?"· connected ✓":"· optional";
  $("brainSel").value=cfg.brain;$("musicSel").value=cfg.musicService||"youtube";$("musicPlaceSel").value=cfg.musicPlace||"laptop";$("modelSel").value=cfg.model;$("modeSel").value=cfg.mode;
  $("agentState").textContent=cfg.agentId?"· saved ✓":"· not created yet";
- $("bridgeCode").value=cfg.bridgeChannel||"";const pv=$("pageVersion");if(pv)pv.textContent="نسخة الصفحة: "+PAGE_VERSION;
+ $("bridgeCode").value=cfg.bridgeChannel||"";
+ const obu=$("officeBridgeUrl");if(obu&&document.activeElement!==obu)obu.value=cfg.officeBridgeUrl||"";const pv=$("pageVersion");if(pv)pv.textContent="نسخة الصفحة: "+PAGE_VERSION;
  if(!$("bridgeState").textContent)$("bridgeState").textContent=bridgeOk?"· متصل ✓":"· جاري الاتصال...";
  if(document.activeElement!==$("setAgent"))$("setAgent").value=cfg.agentId||"";
  $("stab").value=cfg.stability;$("styleR").value=cfg.style;$("speedR").value=cfg.speed;
@@ -2240,6 +2391,7 @@ $("createAgent").onclick=async()=>{
  const a=$("setAgent").value.trim();if(a&&a!==cfg.agentId){cfg.agentId=a;saveCfg()}
  await createAgent();
 };
+$("officeBridgeUrl").onchange=e=>{cfg.officeBridgeUrl=e.target.value.trim().replace(/\/+$/,"");saveCfg();bridgeBackoffUntil=0;toast(cfg.officeBridgeUrl?"جسر المكتب مفعّل: "+cfg.officeBridgeUrl+" (Firestore احتياطي)":"جسر المكتب مقفول، Firestore بس",8000);bridgePoll()};
 $("copyBridge").onclick=async()=>{
  try{await navigator.clipboard.writeText(cfg.bridgeChannel);$("setMsg").textContent="اتنسخ كود الجسر ✓ الزقه لمحمد في الشات"}
  catch(e){$("bridgeCode").select();$("setMsg").textContent="حدد الكود وانسخه يدويًا"}
@@ -2290,7 +2442,7 @@ $("musicStop").onclick=()=>stopMusic();$("musicNext").onclick=()=>nextMusic();$(
 $("musicOpen").onclick=()=>{if(musicUrl)window.open(musicUrl,"_blank","noopener")};
 $("musicSel").onchange=e=>{cfg.musicService=e.target.value;prefs.platform=e.target.value;savePrefs();saveCfg()};
 $("musicPlaceSel").onchange=e=>{cfg.musicPlace=e.target.value;saveCfg();toast(cfg.musicPlace==="laptop"?"الأغاني والجهاز على اللابتوب عن طريق Muse":"الأغاني هتشتغل هنا في الصفحة",6000)};
-window.__mvTest={parseBrainDirective,playMusic,stopMusic,openSite,compileShape,SHAPES,FLUID_FORMS,fluidForm,cleanSpeech,chunksOf,CLIENT_TOOLS,AGENT_PROMPT,localTool,b64FromBytes,bytesFromB64,handleAgentEvent,buildLiveSetup,liveFunctionDeclarations,handleLiveEvent,LIVE_MODELS,bridgeList,bridgeCreate,bridgePoll,liveSpeak,answerGuard,renderBridgeStatus,get lastBridgePoll(){return lastBridgePoll},bridgeSendToClaude,bridgeRecordAnswer,announceBridge,announceBridgeReply,autoSendGuard,claudeIntent,musicIntent,siteIntent,appIntent,cleanTranscript,deviceGuard,playMusicRoute,laptopIntent,laptopDeviceRequest,isGenericMusic,prefsContext,get prefs(){return prefs},get pendingMusicAsk(){return pendingMusicAsk},set pendingMusicAsk(v){pendingMusicAsk=v},nextMusic,setMusicVolume,get musicState(){return musicState},fsRead,fsFields,get pendingBridge(){return pendingBridge},get liveSetupLevel(){return liveSetupLevel},set liveSetupLevel(v){liveSetupLevel=v},sendDiagnostics,PAGE_VERSION,flushBridgeQueue,get lastToolSendAt(){return lastToolSendAt},get playUnderruns(){return playUnderruns},micGate,get interruptCount(){return interruptCount},get bridgeReplyQueue(){return bridgeReplyQueue},drainBridgeReplyQueue,playAgentPcm,spokenDedupe,announceBridge,onPageHidden,onPageVisible,get hiddenCatchUp(){return hiddenCatchUp},get bridgeAnnounced(){return bridgeAnnounced},IS_NATIVE,hiddenBlocks,duckMusic,get ducked(){return ducked},forceRestartSession,expBackoff}; // unit-test hooks, no keys
+window.__mvTest={parseBrainDirective,playMusic,stopMusic,openSite,compileShape,SHAPES,FLUID_FORMS,fluidForm,cleanSpeech,chunksOf,CLIENT_TOOLS,AGENT_PROMPT,localTool,b64FromBytes,bytesFromB64,handleAgentEvent,buildLiveSetup,liveFunctionDeclarations,handleLiveEvent,LIVE_MODELS,bridgeList,bridgeCreate,bridgePoll,liveSpeak,answerGuard,renderBridgeStatus,get lastBridgePoll(){return lastBridgePoll},bridgeSendToClaude,bridgeRecordAnswer,announceBridge,announceBridgeReply,autoSendGuard,claudeIntent,musicIntent,siteIntent,appIntent,cleanTranscript,deviceGuard,playMusicRoute,laptopIntent,laptopDeviceRequest,isGenericMusic,prefsContext,get prefs(){return prefs},get pendingMusicAsk(){return pendingMusicAsk},set pendingMusicAsk(v){pendingMusicAsk=v},nextMusic,setMusicVolume,get musicState(){return musicState},fsRead,fsFields,get pendingBridge(){return pendingBridge},get liveSetupLevel(){return liveSetupLevel},set liveSetupLevel(v){liveSetupLevel=v},sendDiagnostics,PAGE_VERSION,flushBridgeQueue,get lastToolSendAt(){return lastToolSendAt},get playUnderruns(){return playUnderruns},micGate,get interruptCount(){return interruptCount},get bridgeReplyQueue(){return bridgeReplyQueue},drainBridgeReplyQueue,playAgentPcm,spokenDedupe,announceBridge,onPageHidden,onPageVisible,get hiddenCatchUp(){return hiddenCatchUp},get bridgeAnnounced(){return bridgeAnnounced},IS_NATIVE,hiddenBlocks,duckMusic,get ducked(){return ducked},forceRestartSession,expBackoff,runRoutine,routineIntent,recallMemory,localToolReliable,officeBridgeBase,get bridgeTransport(){return bridgeTransport},get bridgeBackoffUntil(){return bridgeBackoffUntil}}; // unit-test hooks, no keys
 </script>
 </body>
 </html>

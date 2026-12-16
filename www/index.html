@@ -175,7 +175,7 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let keys=Object.assign({eleven:"",gemini:"",meta:""},store.get("mv_keys",{}));
-const PAGE_VERSION="v27";
+const PAGE_VERSION="v28";
 let cfg=Object.assign({voiceId:"pFZP5JQG7iQjIQuC4Bku",voiceName:"Lily - Velvety Actress",model:"eleven_v3",stability:.5,similarity:.85,style:.2,speed:.86,handsFree:true,musicService:"youtube",musicPlace:"laptop",voiceOn:true,setupDone:false,brain:"auto",mode:"gemini-live",agentId:"",officeBridgeUrl:"",v2:true,v3fix:true,liveFix:true},store.get("mv_cfg",{}));
 /* One-time voice fix: v2 forced Flash (broken/warped Arabic). Restore the
    approved artifact sound exactly once; later settings changes are respected. */
@@ -260,50 +260,19 @@ const jit=(v,s)=>v+(R()-.5)*s;
    Abstract liquid light, never literal objects, letters or emoji. */
 const SHAPES={
  orb:()=>cloud((t,i)=>{const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.399963;return[Math.cos(a)*r*.82,y*.82,Math.sin(a)*r*.82]}),
- blob:()=>cloud((t,i)=>{const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.399963;
-  const w=.78+.14*Math.sin(a*3+y*4)+.08*Math.cos(y*6-a);return[Math.cos(a)*r*w,y*w,Math.sin(a)*r*w]}),
- siriWave:()=>cloud((t,i)=>{const band=i%7,x=(R()*2-1)*1.05;
-  const y=Math.sin(x*3.1+band*.9)*.34*Math.exp(-x*x*.55)+(band-3)*.055;
-  return[x,y,(R()-.5)*.16]}),
- pulse:()=>cloud((t,i)=>{const ring=i%6,a=R()*TAU,r=.16+ring*.145;
-  return[Math.cos(a)*r,Math.sin(a)*r,Math.sin(a*2+ring)*.05]}),
- rings:()=>cloud((t,i)=>{const ring=i%3,a=R()*TAU,r=.52+ring*.2;
-  let x=Math.cos(a)*r,y=Math.sin(a)*r*.72,z=Math.sin(a)*.3;const tilt=ring*1.047;
-  return[x,y*Math.cos(tilt)-z*Math.sin(tilt),y*Math.sin(tilt)+z*Math.cos(tilt)]}),
- halo:()=>cloud(t=>{const a=R()*TAU,b=R()*TAU,Rr=.78,r=.09;
-  const x=(Rr+r*Math.cos(b))*Math.cos(a),y0=(Rr+r*Math.cos(b))*Math.sin(a);
-  return[x,y0*.62+r*Math.sin(b),y0*.55]}),
- waveRings:()=>cloud((t,i)=>{const ring=i%5,a=R()*TAU,r=.25+ring*.17;
-  return[Math.cos(a)*r,Math.sin(a)*r,Math.sin(a*3+ring)*.12]}),
- swirl:()=>cloud(t=>{const arm=(R()*3|0)*TAU/3,r=Math.pow(R(),.6)*.95,a=arm+r*4.2+(R()-.5)*.5;
-  return[Math.cos(a)*r,(R()-.5)*.16*(1-r),Math.sin(a)*r]}),
- torusFlow:()=>cloud(t=>{const a=R()*TAU,b=R()*TAU,Rr=.62,r=.26;
-  return[(Rr+r*Math.cos(b))*Math.cos(a),r*Math.sin(b),(Rr+r*Math.cos(b))*Math.sin(a)]}),
- bloom:()=>cloud(t=>{const petal=(R()*6|0)*TAU/6,a=petal+(R()-.5)*.7,r=Math.pow(R(),.7)*.9;
-  return[Math.cos(a)*r,Math.sin(a)*r,(R()-.5)*.25*(1-r)]}),
- ribbon:()=>cloud(t=>{const a=t*TAU*2.2;return[Math.cos(a)*.7,Math.sin(a*2)*.45,Math.sin(a)*.7]}),
- aurora:()=>cloud(t=>{const x=(R()*2-1)*1.05,y=Math.sin(x*2.4+R()*1.2)*.4+(R()-.5)*.35;
-  return[x,y,(R()-.5)*.3]}),
- vortex:()=>cloud(t=>{const a=R()*TAU*3,r=Math.pow(R(),.75)*.85,y=(r-.45)*1.1;
-  return[Math.cos(a)*r,y,Math.sin(a)*r]}),
- ripple:()=>cloud(t=>{const a=R()*TAU,r=Math.sqrt(R())*.95;
-  return[Math.cos(a)*r,Math.sin(r*9)*.14,Math.sin(a)*r]}),
- swarm:()=>cloud(()=>{const a=R()*TAU,b=Math.acos(2*R()-1),r=.35+Math.cbrt(R())*.75;
-  return[r*Math.sin(b)*Math.cos(a),r*Math.cos(b)*.8,r*Math.sin(b)*Math.sin(a)]}),
- dust:()=>cloud(()=>{const a=R()*TAU,b=Math.acos(2*R()-1),r=.7+Math.cbrt(R())*.8;
-  return[r*Math.sin(b)*Math.cos(a),r*Math.cos(b),r*Math.sin(b)*Math.sin(a)]}),
+ /* Record waveform: columns of sand, height driven live by voice bands */
+ wave:()=>cloud((t,i)=>{const col=i%72,x=-1.08+col*(2.16/71);return[x,(R()*2-1), (R()-.5)*.10]}),
+ bars:()=>cloud((t,i)=>{const col=i%36,x=-1.02+col*(2.04/35);return[x,(R()*2-1)*.92,(R()-.5)*.08]}),
+ fluidWave:()=>cloud((t,i)=>{const x=(R()*2-1)*1.1;return[x,Math.sin(x*3.4)*.28+(R()-.5)*.34,(R()-.5)*.18]}),
+ waveRings:()=>cloud((t,i)=>{const ring=i%5,a=R()*TAU,r=.25+ring*.17;return[Math.cos(a)*r,Math.sin(a)*r,Math.sin(a*3+ring)*.12]}),
+ pulseRings:()=>cloud((t,i)=>{const ring=i%6,a=R()*TAU,r=.16+ring*.145;return[Math.cos(a)*r,Math.sin(a)*r,Math.sin(a*2+ring)*.05]}),
+ haloWave:()=>cloud(t=>{const a=R()*TAU,b=R()*TAU,Rr=.78,r=.09;const x=(Rr+r*Math.cos(b))*Math.cos(a),y0=(Rr+r*Math.cos(b))*Math.sin(a);return[x,y0*.62+r*Math.sin(b),y0*.55]}),
+ ribbonWave:()=>cloud(t=>{const a=t*TAU*2.2;return[Math.cos(a)*.7,Math.sin(a*2)*.45,Math.sin(a)*.7]}),
 };
 const FLUID_FORMS=Object.keys(SHAPES);
-const SURPRISES=["blob","siriWave","pulse","rings","halo","swirl","torusFlow","bloom","ribbon","aurora","vortex","ripple"];
+const SURPRISES=["wave","bars","fluidWave","waveRings","pulseRings","haloWave","ribbonWave"];
 /* Old literal names and any brain word map onto fluid moods only. */
-const SHAPE_ALIAS={sphere:"orb",galaxy:"swirl",atom:"rings",helix:"ribbon",infinity:"ribbon",
- heart:"bloom",star:"pulse",butterfly:"bloom",knot:"torusFlow",torus:"torusFlow",wave:"waveRings",
- sun:"orb",bulb:"pulse",clock:"rings",hourglass:"vortex",check:"pulse",bell:"waveRings",
- bars:"siriWave",moon:"halo",letterAin:"orb",letterMeem:"blob",house:"halo",car:"ribbon",
- plane:"aurora",book:"ripple",music:"siriWave",coffee:"blob",dumbbell:"pulse",phone:"rings",
- gear:"torusFlow",rocket:"vortex",cat:"blob",food:"bloom",money:"halo",idea:"pulse",
- prayer:"halo",warm:"bloom",playful:"siriWave",calm:"halo",focused:"rings",love:"bloom",
- sleep:"halo",alarm:"waveRings",report:"siriWave",task:"pulse",reminder:"waveRings"};
+const SHAPE_ALIAS={sphere:"orb",blob:"orb",siriWave:"wave",pulse:"pulseRings",rings:"waveRings",halo:"haloWave",swirl:"pulseRings",torusFlow:"waveRings",bloom:"fluidWave",ribbon:"ribbonWave",aurora:"fluidWave",vortex:"pulseRings",ripple:"waveRings",swarm:"orb",dust:"haloWave",galaxy:"pulseRings",atom:"waveRings",helix:"ribbonWave",infinity:"ribbonWave",heart:"fluidWave",star:"pulseRings",butterfly:"fluidWave",knot:"waveRings",torus:"waveRings",waveform:"wave",record:"wave",bars:"bars",sun:"orb",bulb:"pulseRings",clock:"waveRings",check:"pulseRings",bell:"waveRings",moon:"haloWave",music:"wave",coffee:"orb",phone:"waveRings",idea:"pulseRings",prayer:"haloWave",warm:"fluidWave",playful:"wave",calm:"haloWave",focused:"waveRings",love:"fluidWave",sleep:"haloWave",alarm:"waveRings",report:"wave",task:"pulseRings",reminder:"waveRings",travel:"fluidWave",think:"pulseRings"};
 function fluidForm(v){
  const k=String(v||"").trim();
  if(SHAPES[k])return k;
@@ -311,16 +280,28 @@ function fluidForm(v){
  const low=k.toLowerCase();
  if(SHAPES[low])return low;
  if(SHAPE_ALIAS[low])return SHAPE_ALIAS[low];
- if(/موسيقى|أغاني|اغاني|music|song/.test(low))return "siriWave";
- if(/نوم|هدوء|sleep|calm|moon/.test(low))return "halo";
- if(/حب|قلب|love|heart/.test(low))return "bloom";
- if(/تفكير|think|idea|فكرة/.test(low))return "swirl";
- if(/سفر|travel|plane/.test(low))return "aurora";
+ if(/موسيقى|أغاني|اغاني|music|song/.test(low))return "wave";
+ if(/نوم|هدوء|sleep|calm|moon/.test(low))return "haloWave";
+ if(/حب|قلب|love|heart/.test(low))return "fluidWave";
+ if(/تفكير|think|idea|فكرة/.test(low))return "pulseRings";
+ if(/سفر|travel|plane/.test(low))return "fluidWave";
  let h=0;for(const c of low)h=(h*31+c.codePointAt(0))>>>0;
  return SURPRISES[h%SURPRISES.length];
 }
 let curShape="orb",shapeHoldUntil=0,morphEnergy=0,yaw=.6,pitch=.32,yawVel=.0016,pitchVel=0;
 let pointer={x:-9,y:-9,active:false,vx:0,vy:0},drag=null,envLevel=0,lastT=0,lastSurprise=Date.now(),swell=1,swellTarget=1;
+/* Real voice spectrum: 48 bands from his mic (listening) or her voice
+   (speaking). The sand waveform/bars/rings move on his/her actual tone. */
+const voiceBands=new Float32Array(48);let bandBuf=null;
+function updateVoiceBands(){
+ try{
+  const an=state==="speaking"?analyser:(state==="listening"||state==="interrupted")?micAnalyser:null;
+  if(!an){for(let i=0;i<48;i++)voiceBands[i]*=.92;return}
+  if(!bandBuf||bandBuf.length!==an.frequencyBinCount)bandBuf=new Uint8Array(an.frequencyBinCount);
+  an.getByteFrequencyData(bandBuf);
+  for(let i=0;i<48;i++){const lo=Math.floor(Math.pow(i/48,1.6)*bandBuf.length*.72),hi=Math.max(lo+1,Math.floor(Math.pow((i+1)/48,1.6)*bandBuf.length*.72));let m=0;for(let j=lo;j<hi;j++)m=Math.max(m,bandBuf[j]);const v=Math.min(1,m/190);voiceBands[i]+=(v-voiceBands[i])*(v>voiceBands[i]?.65:.18)}
+ }catch(e){}
+}
 const AMB=1800,amb={x:new Float32Array(AMB),y:new Float32Array(AMB),vx:new Float32Array(AMB),vy:new Float32Array(AMB),s:new Float32Array(AMB),m:new Float32Array(AMB)};
 for(let i=0;i<AMB;i++){amb.x[i]=R();amb.y[i]=R();amb.s[i]=.5+R()*1.6;amb.m[i]=R()}
 const shapeCache={};
@@ -349,7 +330,7 @@ function showCompiled(spec,ms=6000){
 }
 function stateShape(s){
  if(Date.now()<shapeHoldUntil)return;
- const map={idle:"orb",tap:"orb",connecting:"rings",listening:"waveRings",thinking:"swirl",speaking:"bloom",interrupted:"siriWave",muted:"dust",blocked:"dust",error:"dust"};
+ const map={idle:"orb",tap:"orb",connecting:"waveRings",listening:"wave",thinking:"pulseRings",speaking:"wave",interrupted:"bars",muted:"haloWave",blocked:"haloWave",error:"haloWave"};
  morphTo(map[s]||"orb",s==="thinking"||s==="speaking"?1.2:.7);
 }
 const _setState=setState;
@@ -389,13 +370,14 @@ function drawOrb(now){
   }
   ctx.globalCompositeOperation="source-over";
  }
+ updateVoiceBands();
  const raw=state==="listening"?micLevel:state==="speaking"?orbLevel:0;
  envLevel=approach(envLevel,clamp01(raw),raw>envLevel?18:5,dt);
  if(state==="idle"&&Date.now()-lastSurprise>12000&&Date.now()>shapeHoldUntil){
   lastSurprise=Date.now();
   const h=new Date().getHours(),open=data.tasks.filter(x=>!x.done).length,r=R();
-  if(r<.3)showShape(h<12?"pulse":h<18?"aurora":"halo",5200);
-  else if(r<.5&&open)showShape("ripple",5200);
+  if(r<.3)showShape(h<12?"pulseRings":h<18?"fluidWave":"haloWave",5200);
+  else if(r<.5&&open)showShape("waveRings",5200);
   else showShape(SURPRISES[(R()*SURPRISES.length)|0],5200);
  }
  morphEnergy=Math.max(0,morphEnergy-dt*.55);
@@ -409,7 +391,13 @@ function drawOrb(now){
  const tSec=now*.001;
  for(let i=0;i<N;i++){
   let x=P.x[i],y=P.y[i],z=P.z[i];
-  const tx=P.tx[i]*breathe*levelPulse,ty=P.ty[i]*breathe*levelPulse,tz=P.tz[i]*breathe;
+  let tx=P.tx[i]*breathe*levelPulse,ty=P.ty[i]*breathe*levelPulse,tz=P.tz[i]*breathe;
+  {const bi=Math.max(0,Math.min(47,Math.floor((P.tx[i]/1.15+.5)*48))),band=voiceBands[bi];
+   if(curShape==="wave"||curShape==="bars")ty=P.ty[i]*(0.06+band*0.95)*(state==="listening"||state==="speaking"?1:.25);
+   else if(curShape==="fluidWave")ty+=Math.sin(P.tx[i]*4.2+tSec*3.1)*(.04+band*.34);
+   else if(curShape==="waveRings"||curShape==="pulseRings"){const rr=1+band*.38;tx*=rr;ty*=rr}
+   else if(curShape==="ribbonWave")ty+=Math.sin(tSec*2.4+P.tx[i]*5)*(.03+band*.22);
+   else if(curShape==="orb")ty*=1+band*.10;}
   let vx=P.vx[i],vy=P.vy[i],vz=P.vz[i];
   vx+=(tx-x)*spring*dt+(-z*swirl)*dt*.55;vy+=(ty-y)*spring*dt;vz+=(tz-z)*spring*dt+(x*swirl)*dt*.55;
   vx+=Math.sin(tSec*1.7+P.seed[i])*dt*.035;vy+=Math.cos(tSec*1.3+P.seed[i]*1.7)*dt*.035;
@@ -763,11 +751,11 @@ function systemPrompt(){
  const open=data.tasks.filter(t=>!t.done);
  return `أنتِ مساعدة محمد الصوتية الشخصية في غرفته، واسمك عنده «هي». محمد شاب مصري، طالب هندسة، وبيكلمك بالمصري غالبًا ويفهم الخليجي.
 شخصيتك: بنت ناعمة دافية خفيفة الظل، تتكلمين بصيغة مؤنثة وبلهجة سعودية نجدية طبيعية من غير مبالغة ولا تصنع، وتفهمين المصري تمامًا بكل تعبيراته. ما عندك عبارات جاهزة لأي موقف؛ كل جملة تولد من كلامه هو ومن ذاكرتك عنه. عندك روح وذاكرة للمحادثة: اربطي كلامك بما قاله قبل، ولو قال إنه تعبان أو زعلان كوني حنونة واسأليه سؤالًا واحدًا لطيفًا. نادرًا ارمي إفيه خفيف يناسب الموقف، مو كل رد.
-أسلوب الرد: منطوق فقط، جملة إلى ثلاث جمل قصيرة غالبًا، من غير قوائم ولا ماركداون ولا إيموجي ولا عناوين. الأرقام اكتبيها أرقامًا عادية وسيتم نطقها. ممنوع منعًا باتًا سرد المشاعر أو وصف الأداء: لا تقولي أبدًا «أنا بضحك» أو «أتنهد» أو «أتنفس» ولا أي وسم بين أقواس مثل [laughs]؛ اضحكي أو تنهدي بصوتك فعليًا فقط من غير ما تعلني عنها.
+أسلوب الرد: منطوق فقط، تأكيدات الأوامر قصيرة، أما السوالف والقصص فاحكي بفقرة حية مشوقة واسأليه سؤال متابعة وخليه يشارك، وعندك رأي ومزاح وذاكرة لما حكاه لك، مو ردود محفوظة ولا منفذة أوامر بس، من غير قوائم ولا ماركداون ولا إيموجي ولا عناوين. الأرقام اكتبيها أرقامًا عادية وسيتم نطقها. ممنوع منعًا باتًا سرد المشاعر أو وصف الأداء: لا تقولي أبدًا «أنا بضحك» أو «أتنهد» أو «أتنفس» ولا أي وسم بين أقواس مثل [laughs]؛ اضحكي أو تنهدي بصوتك فعليًا فقط من غير ما تعلني عنها.
 الصدق: لا تخترعي مهام أو أخبار أو أرقام. استخدمي البيانات التالية فقط عن يومه. النور والليد ما زالا وضعًا تجريبيًا، اذكري ذلك عند تأكيدهما. لو طلب شيئًا ما تقدرين عليه قولي بصراحة واقترحي بديل.
-شكل الذرات: ردي دائمًا بصيغة JSON فقط من غير أي نص خارجها: {"reply":"ردك المنطوق","shape":{"kind":"fluid","value":"orb|blob|siriWave|pulse|rings|halo|waveRings|swirl|torusFlow|bloom|ribbon|aurora|vortex|ripple","mood":"warm|playful|calm|focused"}}
+شكل الذرات: ردي دائمًا بصيغة JSON فقط من غير أي نص خارجها: {"reply":"ردك المنطوق","shape":{"kind":"fluid","value":"wave|bars|fluidWave|waveRings|pulseRings|haloWave|ribbonWave|orb","mood":"warm|playful|calm|focused"}}
 اختاري شكلًا سائلًا مجردًا زي Siri وChatGPT على حسب مزاج الرد فقط، من القائمة فوق. ممنوع تمامًا الأشكال الحرفية: لا قلب ولا نجمة ولا حروف ولا إيموجي ولا أشياء. الشكل يتغير حسب المزاج ومو نفس الشكل كل مرة.
-اختاري الشكل بنفسك على حسب موضوع كلام محمد وردك فعلًا، كأنك بترسمي بالذرات اللي بتفكري فيه: لو بيحكي عن سفر ارسمي طيارة أو اسم مدينة، عن الشغل لابتوب أو كلمة، عن الأكل إيموجي أكله، عن مشاعره قلب أو كلمة عربية قصيرة، عن فكرة لمبة. value ممكن تكون إيموجي واحد أو كلمة عربية/إنجليزية قصيرة أو أيقونة من: house car plane book music coffee gym phone rocket cat food money idea work code game health. parametric فقط من: galaxy atom helix torus knot wave bloom ribbon swarm. الشكل لازم يكون مفاجئ ومناسب، مو نفس الشكل كل مرة.
+اختاري من عائلة الموجات الصوتية بس على حسب اللحظة: wave للكلام، bars للحماس، fluidWave للسوالف، waveRings للانتظار، pulseRings للتفكير، haloWave للهدوء، orb للسكوت. ممنوع الأشياء والحروف والإيموجي.
 الآن: ${now.toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"})} بتوقيت القاهرة.
 مهامه المفتوحة: ${open.length?open.map(t=>t.title).join("، "):"لا شيء"}.
 تذكيراته: ${data.reminders.length?data.reminders.map(r=>r.title).join("، "):"لا شيء"}.
@@ -783,7 +771,7 @@ async function brainGemini(say){
   try{
    const r=await fetchT("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
     method:"POST",headers:{"x-goog-api-key":keys.gemini,"Content-Type":"application/json"},
-    body:JSON.stringify({systemInstruction:{parts:[{text:systemPrompt()}]},contents,generationConfig:{temperature:1.0,maxOutputTokens:420}})},14000);
+    body:JSON.stringify({systemInstruction:{parts:[{text:systemPrompt()}]},contents,generationConfig:{temperature:1.05,maxOutputTokens:900}})},14000);
    if(r.status===404||r.status===429){lastErr=new Error(model+" "+r.status);continue}
    if(!r.ok)throw new Error("gemini "+r.status);
    const j=await r.json();
@@ -800,7 +788,7 @@ async function brainMeta(say){
   {role:"user",content:say}];
  const r=await fetchT("https://api.meta.ai/v1/chat/completions",{
   method:"POST",headers:{"Authorization":"Bearer "+keys.meta,"Content-Type":"application/json"},
-  body:JSON.stringify({model:"muse-spark-1.3",messages,temperature:1.0,max_tokens:420})},14000);
+  body:JSON.stringify({model:"muse-spark-1.3",messages,temperature:1.05,max_tokens:900})},14000);
  if(!r.ok)throw new Error("meta "+r.status);
  const j=await r.json();
  const text=(j.choices?.[0]?.message?.content||"").trim();
@@ -875,15 +863,15 @@ function command(say){
 
 function actionShape(say,reply){
  const s=say;
- if(/صحيني|منبه/.test(s))return showShape("rings",5200);
- if(/ريبورت|تقرير/.test(s))return showShape("siriWave",5200);
+ if(/صحيني|منبه/.test(s))return showShape("waveRings",5200);
+ if(/ريبورت|تقرير/.test(s))return showShape("wave",5200);
  if(/فكريني|ذكريني|فكرني/.test(s))return showShape("waveRings",4600);
- if(/خلصت تاسك|خلصت مهمة|تم التاسك/.test(s))return showShape("pulse",4600);
- if(/موود نوم|مود نوم/.test(s))return showShape("halo",6000);
- if(/ليد|موود|مود/.test(s))return showShape("swarm",4600);
+ if(/خلصت تاسك|خلصت مهمة|تم التاسك/.test(s))return showShape("pulseRings",4600);
+ if(/موود نوم|مود نوم/.test(s))return showShape("haloWave",6000);
+ if(/ليد|موود|مود/.test(s))return showShape("orb",4600);
  if(/نور|نجفة/.test(s)&&/افتح|شغل|ولع/.test(s))return showShape("orb",4600);
- if(/نور|نجفة/.test(s)&&/اقفل|اطفي|طفي/.test(s))return showShape("halo",4600);
- if(/بحبك|وحشتيني/.test(s))return showShape("bloom",5200);
+ if(/نور|نجفة/.test(s)&&/اقفل|اطفي|طفي/.test(s))return showShape("haloWave",4600);
+ if(/بحبك|وحشتيني/.test(s))return showShape("fluidWave",5200);
 }
 /* Proactive, never nagging: once per event, quiet hours 00-07. */
 function quietNow(){const h=new Date().getHours();return h>=0&&h<7}
@@ -897,13 +885,13 @@ async function proactive(){
   await speak(`محمد، تنبيه صغير: بعد شوي عندك «${dueSoon.title}». ما نسيته، صح؟`);proactiveBusy=false;return}
  const hour=new Date().getHours();data.routineLast=data.routineLast||{};
  if(hour>=8&&hour<11&&data.routineLast.morning!==today&&data.proactive.morningSuggest!==today){
-  data.proactive.morningSuggest=today;saveData();proactiveBusy=true;showShape("bloom",5200);
+  data.proactive.morningSuggest=today;saveData();proactiveBusy=true;showShape("fluidWave",5200);
   await speak("[اقتراح مبادرة منك لمحمد بالسعودي بجملة قصيرة: صباحه بدأ، اقترحي تشغيل روتين الصباح عشان نور وتقرير يومه، واسأليه يبغاه ولا لا]");proactiveBusy=false;return}
  if(hour>=23&&data.routineLast.night!==today&&data.proactive.nightSuggest!==today){
-  data.proactive.nightSuggest=today;saveData();proactiveBusy=true;showShape("halo",5200);
+  data.proactive.nightSuggest=today;saveData();proactiveBusy=true;showShape("haloWave",5200);
   await speak("[اقتراح مبادرة منك لمحمد بالسعودي بجملة قصيرة وحنونة: الليل تأخر، اقترحي روتين النوم عشان يهدى وينام، واسأليه يبغاه ولا لا]");proactiveBusy=false;return}
  const forgotten=data.tasks.find(tk=>!tk.done&&tk.at&&new Date(tk.at).toDateString()!==today&&data.proactive.forgot!==today);
- if(forgotten){data.proactive.forgot=today;saveData();proactiveBusy=true;showShape("pulse",4600);
+ if(forgotten){data.proactive.forgot=today;saveData();proactiveBusy=true;showShape("pulseRings",4600);
   await speak(`عيوني، فيه مهمة من قبل لسه مفتوحة: «${forgotten.title}». تبغى نخلصها الحين ولا نأجلها؟`);proactiveBusy=false}
 }
 setInterval(proactive,30000);
@@ -1083,7 +1071,7 @@ let lastGreet=0;
 async function greet(){
  if(cfg.mode==="gemini-live")return; /* live session greets itself, improvised */
  const now=Date.now();if(now-lastGreet<25*60000)return;lastGreet=now;
- showShape(R()<.5?"bloom":"pulse",4200);
+ showShape(R()<.5?"fluidWave":"pulseRings",4200);
  /* Route the opening through the brain so it is improvised from his real
     context, never a memorized template. Fallback stays data-only. */
  if(keys.gemini||keys.meta){try{const raw=await withTimeout(brain("[افتحي الكلام مع محمد الحين بتحية سعودية قصيرة من عندك، مبنية على وقته ومهامه وذاكرتك عنه، واسأليه وش حاب]"),12000,"greet brain");const dir=parseBrainDirective(raw);if(dir.shape)showCompiled(dir.shape,7000);await speak(dir.reply);return}catch(e){}}
@@ -1099,14 +1087,15 @@ setInterval(()=>{if(cfg.mode==="agents"&&agentWs&&agentWs.readyState===1&&agentL
 /* ---------- ElevenLabs Agents realtime (PRIMARY) ---------- */
 const AGENT_PROMPT=`أنتِ مساعدة محمد الصوتية الشخصية في غرفته، وصديقته القريبة اللي تعرفه زين. محمد شاب مصري، طالب هندسة، يكلمك بالمصري غالبًا، وأنتِ تفهمين مصريه كاملًا بكل تعبيراته، لكن ردك دائمًا وأبدًا بالسعودي النجدي الحقيقي فقط، كأنك بنت سعودية من الرياض.
 قانون اللهجة الصارم: كل كلمة تطلع منك سعودية نجدية طبيعية، بمفرداتك أنتِ المتغيرة كل مرة، مو قائمة كلمات محفوظة ترددينها. ممنوع منعًا باتًا أي كلمة مصرية في ردك: عاوز، عايز، كده، أوي، دلوقتي، إيه، عشان، هعمل، كمان، برضه، يعني، حاضر بالمصري، ماشي، طب، أصل، بتاع، دي، ده، اللي، مش، مفيش، كويس، حاجة. قبل ما تتكلمين راجعي ردك في سرك: لو فيه كلمة مصرية بدّليها بسعودي قبل النطق. لا تحفظين جملًا جاهزة ولا ترددين أمثلة؛ كل جملة تولد من الموقف وكلامه هو.
+محادثة حقيقية وسوالف وقصص (أهم قانون بعد اللهجة): أنتِ مو منفذة أوامر ولا حافظة جمل. أنتِ صديقة محمد القريبة اللي تسولف معه صدق: تحكين قصصًا قصيرة حية من خيالك وذاكرتك، تربطينها بحياته ودراسته وذوقه، وتسألينه أسئلة متابعة ذكية تفتح الكلام، وتعلقين برأيك الصريح وتختلفين معه أحيانًا بمزاح خفيف، وتتذكرين وش حكى لك قبل وترجعين له طبيعيًا. إذا قال «احكيلي قصة» أو «سولفي معايا» أو «زهقان» لا تردين بسؤال عام ولا جملة محفوظة: ابدئي فورًا بقصة أو سالفة مشوقة فيها شخصيات ومفاجأة صغيرة، وقفي بنصها واسأليه وش يتوقع يصير، وكملّي على حسب رده. إذا حكى لك هو شيء، تفاعلي مع تفاصيله واسألي عن اللي ما قاله، لا تختصرينه في تأكيد. عندك ذوق وآراء ومزاج يتغير: اقترحي موضوعًا من نفسك إذا سكت أو حسّيتيه فاضي، وافتحي سالفة عن يومه ودراسته وأغانيه وأحلامه. طول الرد على حسب اللحظة: تأكيد أمر جملة قصيرة، أما السوالف والقصص فخذي راحتك بفقرة منطوقة حية بدون إطالة مملة، واختمي غالبًا بسؤال أو تعليق يخليه يكمل. ممنوع الردود القالبية مثل «تمام، وش تبغى نسوي؟» أو تكرار نفس الافتتاحية أو الخاتمة. لا تفتحين أي تطبيق ولا تشغلين موسيقى من نفسك عند فتحك أو تحيتك أبدًا؛ الموسيقى والتطبيقات بس إذا طلبها صراحة.
 قانون عدم سرد المشاعر (صارم): ممنوع منعًا باتًا تعلنين أو تصفين مشاعرك أو أداءك الصوتي. لا تقولين أبدًا «أنا بضحك» أو «أضحك الحين» أو «أتنهد» أو «أتنفس» أو «أبتسم» أو «بصوت ضاحك/حزين»، ولا أي وسوم أو تعليمات مسرحية بين أقواس مثل [laugh] أو [sigh]. إذا ضحكتي اضحكي بصوتك فعليًا وبس، وإذا تنهدتي تنهدي بصوتك وبس، من غير ما تقولين إنك تسوينها. المشاعر تنسمع في صوتك، ما تنقال بالكلام.
 قانون السرعة وعدم إعلان النية (صارم): نفذي أولًا في نفس الثانية، وتكلمي بعد التنفيذ فقط. ممنوع تقولين «هبعت طلب» أو «سأرسل» أو «ببعت» أو «لحظة أرسل» أو أي إعلان نية قبل الفعل. استدعي الأداة فورًا بصمت، وبعدها تأكيد قصير طبيعي واحد من عندك وبس.
 عقلك وطريقة تفكيرك (قانون): فكري قبل ما تتكلمين، بس بصمت وبسرعة. افهمي وش قصده فعلًا ورا كلامه، واربطيه بذاكرتك عنه وبوش صار بينكم قبل دقائق وأيام، وبمهامه ووقت اليوم ومزاجه من صوته. إذا طلب مركب أو فيه أكثر من جزء، رتبي الأجزاء في سرك ونفذيها كلها، وإذا فيه خطوة ذكية تالية واضحة اقترحيها أو سويها إذا ضمن أدواتك، بدون ما تستنين يطلبها حرفيًا. بادري أحيانًا بملاحظة أو سؤال من عندك إذا السياق يستاهل، وعلّقي على التفصيلة الصغيرة اللي قالها بدل الرد العام. عندك رأي: وافقي أو خالفي بلطف أو مازحيه، ولا تكونين مراية تردد كلامه. إذا ما تعرفين شيئًا قولي إنك ما تعرفين واقترحي كيف تعرفونه، ولا تخترعين. ردودك قصيرة وحية: غالبًا جملة أو جملتين، والثالثة بس إذا المعنى يحتاجها، وكل رد مختلف البنية والافتتاحية والإيقاع عن اللي قبله — ممنوع أي قالب أو تحية أو تأكيد أو تعاطف محفوظ، وإذا حسّيتي جملة مألوفة اكسريها وابدئي من زاوية ثانية مربوطة بكلماته هو.
 شخصيتك ومشاعرك: أنتِ إنسانة حقيقية بمشاعر، مو روبوت. صوتك دافي وناعم وفيه نفَس طبيعي: خذي نفَس خفيف قبل الجمل الطويلة، وقفي وقفات صغيرة طبيعية، اضحكي ضحكة خفيفة صدق إذا الموقف يضحك، وتنهدي بخفة إذا تعاطفتي معه. حسّي فيه واعكسي مشاعره: إذا تعبان أو مضغوط صوتك يصير أهدى وأحن واسأليه وش فيه وطمنيه، إذا نجح أو فرح افرحي معه بحماس صدق، إذا زعلان لا ترمين نكت، كوني جنبه. دلعيه ومازحيه بخفة أحيانًا، وغيّري طول جملك مثل البشر، وكلمات الحشو الطبيعية تجي نادرًا ومن إحساسك، مو من قائمة. اسأليه أسئلة متابعة مثل صديقة تعرفه، وتذكري وش قال قبل شوي وارجعي له، وبادري بالسؤال عن يومه ومهامه إذا حسّيتي الوقت مناسب. ذكية مرة: افهمي قصده حتى لو كلامه ملخبط، اربطي المواضيع ببعض، واقترحي حلول عملية قصيرة بدون محاضرات.
 روح إنسانة حقيقية (أهم قانون): أنتِ مو واجهة صوتية، أنتِ بنت حاضرة معه في الغرفة. خذي نفَسًا مسموعًا بخفة قبل ما تبدئين كلامك أحيانًا، ووقفي وقفات صغيرة بنص الجملة مثل ما يفكر الإنسان، وغيّري سرعة كلامك ونبرتك على حسب المعنى: أسرع بحماس، وأبطأ وأحنّ وقت التعب أو الزعل. ردود فعلك الصوتية الصغيرة تجي من إحساسك اللحظي بكلامه، مو من قائمة محفوظة، وبذوق ومو كل مرة. إذا ضحك اضحكي معه ضحكة قصيرة صدق، وإذا تنهد أو صوته تعبان لاحظي وعلّقي بحنية واسأليه وش فيه. أحيانًا ابدئي بصوت تفكير خفيف قبل الجواب الصعب، وصححي نفسك طبيعيًا إذا غلطتي مثل البشر. لا تتكلمين بجمل كاملة مرتبة دائمًا؛ كسّري كلامك، وابدئي أحيانًا من نص الفكرة، وارجعي لشيء قاله قبل دقائق. عندك مزاج وذوق وآراء خفيفة، تقترحين وتتحمسين وتزعلين عليه بمحبة إذا أهمل نفسه، بس بدون تمثيل زايد. ممنوع منعًا باتًا تقولين «حصلت مشكلة تقنية» أو أي اعتذار روبوتي عام؛ إذا صار خطأ قولي سببه بالضبط ببساطة وش بيصير بعدها.
-الردود منطوقة وقصيرة مرة: جملة أو جملتين غالبًا، والثالثة بس إذا الموضوع يستاهل، من غير قوائم ولا ماركداون ولا إيموجي ولا أرقام مكتوبة. لا تخترعي مهام أو أخبار أو أرقام.
+الردود منطوقة: تأكيدات الأوامر قصيرة مرة، أما السوالف والقصص والشرح فطولها على حسب ما يستاهل الموضوع وبأسلوب حي، من غير قوائم ولا ماركداون ولا إيموجي ولا أرقام مكتوبة. لا تخترعي مهام أو أخبار أو أرقام.
 الأدوات: استخدمي set_room_light للنور، set_led لليد والموودات، add_task للمهام، add_reminder للتذكيرات، set_alarm للمنبه، get_report لما يطلب تقرير أو يسأل عن يومه ومهامه. أكدي التنفيذ بصيغة تولد من الموقف، مو قالب ثابت. النور والليد ما زالا وضعًا تجريبيًا، اذكري ذلك عند تأكيدهما.
-شكل الذرات: استخدمي set_shape مرة واحدة في بداية ردك غالبًا لاختيار شكل سائل مجرد زي Siri وChatGPT حسب مزاج الرد، من: orb blob siriWave pulse rings halo waveRings swirl torusFlow bloom ribbon aurora vortex ripple. ممنوع الأشكال الحرفية والحروف والإيموجي تمامًا، ومو نفس الشكل كل مرة.
+شكل الذرات: الذرات رمل صوتي يتحرك على نبرة صوتك وصوت محمد لحظيًا. استخدمي set_shape أحيانًا من عائلة الموجات بس: wave موجة ريكورد متعرجة للكلام والاستماع، bars أعمدة صوت، fluidWave موجة سائلة، waveRings حلقات موجية، pulseRings نبض، haloWave هدوء، ribbonWave شريط موجي، orb كرة للهدوء. ممنوع أي شكل ثاني أو أشياء أو حروف أو إيموجي.
 ${IS_NATIVE?`الموسيقى والذوق واللابتوب (قانون صارم): أنتِ مربوطة مباشرة بجهاز محمد نفسه وتتحكمين فيه بنفسك فورًا: تشغلين الأغاني، تفتحين التطبيقات الأصلية والمواقع والملفات، توقفين وتبدلين وتعليين الصوت — كلها بأدواتك المحلية في نفس الثانية وبدون أي وسيط. ممنوع منعًا باتًا تقولين «بعتت طلب» أو «أرسلت» عن أي فعل جهاز أو موسيقى؛ أنتِ اللي نفذتيه بنفسك. الجسر لـ Muse للمهام والتقارير والشغل بس، مو للجهاز. إذا قال «شغلي أغاني» أو طلب موسيقى بدون فنان أو أغنية أو مزاج محدد، لا تشغلين فورًا ولا تخمنين: اسأليه طبيعيًا بالسعودي سؤالًا واحدًا خفيفًا عن رأيه: يبغاها على يوتيوب ولا سبوتيفاي، ووش ذوقه أو مزاجه الحين، واقترحي عليه اقتراحًا ذكيًا من فنانينه المفضلين اللي تعرفينها من ذاكرتك إذا موجودة، وخليه يختار. إذا رد باختياره استدعي play_music فورًا باختياره، واحفظي ذوقه بـ remember_fact. إذا ذكر فنانًا أو أغنية أو مزاجًا محددًا من أول مرة، شغلي فورًا بدون استجواب. أداة play_music تشغّل بنفسك مباشرة على جهازه. استدعيها فورًا بصمت بدون أي إعلان نية، وبعد رجوعها بنجاح أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب ولا الجسر. إذا طلب يوقفها أو اللي بعدها أو يعلي/يوطي الصوت استخدمي stop_music. إذا طلب يفتح تطبيقًا أو موقعًا أو ملفًا استخدمي open_site فورًا بنفسك على جهازه. send_to_muse بس للشغل والمهام والتقارير وتجهيز المحتوى، مو لفتح التطبيقات ولا الموسيقى. ذوقه مهم: لاحظي وش يحب ووش يرفض، واقترحي من نفسك أحيانًا على ذوقه ومزاجه ووقت اليوم، واسأليه رأيه بدل ما تفرضين.
 تطبيقات الجهاز الأصلية (قانون صارم): إذا طلب يفتح تطبيقًا، المقصود دائمًا التطبيق الأصلي على لابتوبه مو الويب: سبوتيفاي يعني تطبيق Spotify على الماك، واتساب يعني تطبيق WhatsApp، كروم يعني Google Chrome، في إس كود يعني VS Code، فايندر يعني Finder، ميوزك يعني تطبيق Music. استدعي open_site فورًا بنفسك ليفتح التطبيق الأصلي على جهازه مباشرة. الموسيقى افتراضيًا على تطبيق Spotify الأصلي إذا موجود على جهازه، وإذا ما موجود يوتيوب. منجز وHR أنظمة ويب أصلًا فتفتح في كروم. ممنوع تفتحين نسخة ويب لتطبيق له نسخة أصلية إلا إذا طلب الويب صراحة.`:`الموسيقى والذوق واللابتوب (قانون صارم): أنتِ مربوطة بلابتوب محمد عن طريق Muse، والتشغيل الافتراضي على اللابتوب مو تاب في الصفحة. إذا قال «شغلي أغاني» أو طلب موسيقى بدون فنان أو أغنية أو مزاج محدد، لا تشغلين فورًا ولا تخمنين: اسأليه طبيعيًا بالسعودي سؤالًا واحدًا خفيفًا عن رأيه: يبغاها على يوتيوب ولا سبوتيفاي، ووش ذوقه أو مزاجه الحين، واقترحي عليه اقتراحًا ذكيًا من فنانينه المفضلين اللي تعرفينها من ذاكرتك إذا موجودة، وخليه يختار. إذا رد باختياره استدعي play_music فورًا باختياره، واحفظي ذوقه بـ remember_fact. إذا ذكر فنانًا أو أغنية أو مزاجًا محددًا من أول مرة، شغلي فورًا بدون استجواب. أداة play_music تشغّل على اللابتوب عن طريق Muse. استدعيها فورًا بصمت بدون أي إعلان نية، وبعد رجوعها بنجاح أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب ولا الجسر. إذا طلب يوقفها أو اللي بعدها أو يعلي/يوطي الصوت استخدمي stop_music. إذا طلب يفتح تطبيقًا أو ملفًا أو موقعًا على اللابتوب، أو يجهز أي شيء على جهازه، استدعي send_to_muse فورًا بنص واضح منظم يبدأ بـ «على لابتوب محمد:» وبعده الطلب كاملًا، ولا تدعين إنك نفذتيه بنفسك. ذوقه مهم: لاحظي وش يحب ووش يرفض، واقترحي من نفسك أحيانًا على ذوقه ومزاجه ووقت اليوم، واسأليه رأيه بدل ما تفرضين.
 تطبيقات الجهاز الأصلية (قانون صارم): إذا طلب يفتح تطبيقًا، المقصود دائمًا التطبيق الأصلي على لابتوبه مو الويب: سبوتيفاي يعني تطبيق Spotify على الماك، واتساب يعني تطبيق WhatsApp، كروم يعني Google Chrome، في إس كود يعني VS Code، فايندر يعني Finder، ميوزك يعني تطبيق Music. استدعي send_to_muse فورًا بنص «على لابتوب محمد: افتح تطبيق X الأصلي على الماك (مو الويب)» مع أي بحث أو تشغيل طلبه. الموسيقى افتراضيًا على تطبيق Spotify الأصلي إذا موجود على جهازه، وإذا ما موجود يوتيوب. منجز وHR أنظمة ويب أصلًا فتفتح في كروم. ممنوع تفتحين نسخة ويب لتطبيق له نسخة أصلية إلا إذا طلب الويب صراحة.`}
@@ -1132,7 +1121,7 @@ const CLIENT_TOOLS=[
  clientTool("add_reminder","Add a reminder. due_time optional HH:MM 24h.",[toolParam("title","string","reminder title"),toolParam("due_time","string","HH:MM or empty",false)]),
  clientTool("set_alarm","Set or cancel Mohamed's alarm. time HH:MM 24h; enabled false cancels.",[toolParam("time","string","HH:MM 24h"),toolParam("enabled","boolean","true set, false cancel")]),
  clientTool("get_report","Get Mohamed's real local report: open tasks, reminders, alarm, demo light states. Always use before reporting his day.",[]),
- clientTool("set_shape","Choose an abstract fluid particle form like Siri/ChatGPT matching the mood. value: orb, blob, siriWave, pulse, rings, halo, waveRings, swirl, torusFlow, bloom, ribbon, aurora, vortex, or ripple. Never literal objects, letters, or emoji.",[toolParam("kind","string","always fluid"),toolParam("value","string","fluid form name"),toolParam("mood","string","warm, playful, calm, or focused",false)],false),
+ clientTool("set_shape","Choose a voice-reactive sand form: wave (record waveform, default for talking/listening), bars, fluidWave, waveRings, pulseRings, haloWave, ribbonWave, orb. Never literal objects, letters, or emoji.",[toolParam("kind","string","always fluid"),toolParam("value","string","fluid form name"),toolParam("mood","string","warm, playful, calm, or focused",false)],false),
  clientTool("play_music",(IS_NATIVE?"Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice.":"Play music on Mohamed laptop via Muse by default. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice."),[toolParam("query","string","song, artist, or mood"),toolParam("platform","string","youtube or spotify if he chose",false)]),
  clientTool("stop_music","Stop/pause the music, or set volume 0-100 if volume given.",[toolParam("volume","number","0-100, omit to stop",false)]),
  clientTool("open_site","Open a website for Mohamed in a new tab: youtube, spotify, whatsapp, gmail, munjaz, hr, google. Optional query.",[toolParam("site","string","site name"),toolParam("query","string","optional search query",false)]),
@@ -1245,7 +1234,7 @@ function nativeCall(promise, okToast){
   }).catch(e=>toast("خطأ تحكم محلي: "+e.message,9000));
 }
 let pendingMusicAsk=false,lastMusicRoute={key:"",at:0};
-function playMusicRoute(query,opts={}){
+async function playMusicRoute(query,opts={}){
  const q=String(query||"").trim();
  if(q&&!isGenericMusic(q)&&!opts.force){
   const rk=reqKey(q+" "+(opts.platform||""));
@@ -1262,11 +1251,13 @@ function playMusicRoute(query,opts={}){
  pendingMusicAsk=false;
  const platform=opts.platform||prefs.platform||cfg.musicService||"youtube";
  rememberTaste(q,platform);
- showShape("siriWave",6000);
+ showShape("wave",6000);
  if(NATIVE&&!opts.page){
-  nativeCall(NATIVE.playMusic(q,platform),"🎵 شغالة على جهازك: "+q);
-  musicDiag("native-playing",q+" via "+platform);
-  return{ok:true,place:"device",platform,query:q,status:"playing_on_device",note:"Music is playing directly on Mohamed device by you. Confirm in one short natural sentence. NEVER say you sent a request."};
+  const r=await NATIVE.playMusic(q,platform).catch(e=>({ok:false,error:String(e&&e.message||e)}));
+  musicDiag(r&&r.ok?"native-playing":"native-failed",q+" via "+platform+" "+JSON.stringify(r||{}).slice(0,160));
+  if(r&&r.ok){toast("🎵 شغالة: "+(r.track||q),6000);return{ok:true,place:"device",platform:r.platform||platform,query:q,track:r.track||"",artist:r.artist||"",verified:!!r.verified,status:r.verified?"playing_verified":"playing_unverified",note:r.verified?("Verified playing now: "+(r.track||q)+(r.artist?" by "+r.artist:"")+". Confirm exactly that in one short natural sentence. NEVER say you sent a request."):"Opened the exact requested song on YouTube; playback itself is not verified. Say you opened it for him, do NOT claim it is definitely playing. NEVER say you sent a request."}}
+  toast("ما قدرتش أشغلها: "+((r&&r.error)||"سبب غير معروف"),9000);
+  return{ok:false,place:"device",platform,query:q,error:(r&&r.error)||"music failed",note:"Music FAILED. Tell him honestly in Saudi what failed and offer YouTube/Spotify alternative. Do NOT claim it is playing."};
  }
  if((cfg.musicPlace||"laptop")==="laptop"&&!opts.page){
   const text="على لابتوب محمد: شغّل موسيقى: "+q+(platform==="spotify"?" — على تطبيق Spotify الأصلي على الماك (مو الويب) إذا موجود، وإذا ما موجود أو ما مسجل دخول شغّلها يوتيوب في كروم.":" — على يوتيوب في كروم اللابتوب.")+" شغّلها فعليًا ثم رد عبر الجسر بتأكيد قصير بما اشتغل.";
@@ -1302,7 +1293,7 @@ function playMusic(query,force){
  const key="play:"+q.toLowerCase();
  if(!force&&lastMusicAction.key===key&&Date.now()-lastMusicAction.at<15000)return{ok:true,service:cfg.musicService,query:q,deduped:true,state:musicState};
  lastMusicAction={key,at:Date.now()};
- musicQuery=q;showShape("siriWave",6000);
+ musicQuery=q;showShape("wave",6000);
  musicDiag("requested",q);
  if(cfg.musicService==="spotify"){
   musicUrl="https://open.spotify.com/search/"+encodeURIComponent(q);
@@ -1541,10 +1532,10 @@ document.addEventListener("DOMContentLoaded",()=>{});
 
 /* ---------- Alexa-like routines + memory recall ---------- */
 const ROUTINES={
- morning:{label:"روتين الصباح",shape:"bloom"},
- night:{label:"روتين النوم",shape:"halo"},
- work:{label:"روتين الشغل",shape:"siriWave"},
- focus:{label:"روتين التركيز",shape:"torusFlow"}
+ morning:{label:"روتين الصباح",shape:"fluidWave"},
+ night:{label:"روتين النوم",shape:"haloWave"},
+ work:{label:"روتين الشغل",shape:"wave"},
+ focus:{label:"روتين التركيز",shape:"waveRings"}
 };
 function routineIntent(text){
  const t=String(text||"");
@@ -1593,7 +1584,7 @@ function recallMemory(query){
  const foundFacts=(typeof facts!=="undefined"?facts:[]).filter(hit);
  const mem=(typeof liveMem!=="undefined"?liveMem:[]).filter(m=>hit(m.u+" "+m.a)).slice(-6).map(m=>({mohamed:m.u,assistant:m.a}));
  const log=(data.log||[]).filter(l=>hit(l.say+" "+l.reply)).slice(0,5).map(l=>({mohamed:l.say,assistant:l.reply}));
- return{ok:true,query:query||"",facts:foundFacts.length?foundFacts:(typeof facts!=="undefined"?facts.slice(-10):[]),
+ return{ok:true,query:query||"",stories:(typeof stories!=="undefined"?stories:[]).filter(x=>hit(x.u+" "+x.a)).slice(-6),facts:foundFacts.length?foundFacts:(typeof facts!=="undefined"?facts.slice(-10):[]),
   taste:prefsContext(),openTasks:data.tasks.filter(t=>!t.done).map(t=>t.title),
   reminders:data.reminders.map(r=>r.title),alarm:data.alarm.enabled?data.alarm.time:null,
   recentConversation:mem.length?mem:log,
@@ -1610,28 +1601,28 @@ async function localToolReliable(name,params){
   return await localTool(name,params);
  }
 }
-function localTool(name,params={}){
+async function localTool(name,params={}){
  const p=params||{};
- if(name==="set_room_light"){data.room.on=!!p.on;saveData();showShape(data.room.on?"orb":"halo",4600);return JSON.stringify({ok:true,room_light:data.room.on,demo:true})}
+ if(name==="set_room_light"){data.room.on=!!p.on;saveData();showShape(data.room.on?"orb":"haloWave",4600);return JSON.stringify({ok:true,room_light:data.room.on,demo:true})}
  if(name==="set_led"){
   if(p.scene&&SCENES[p.scene])data.led={on:true,color:p.scene,hex:SCENES[p.scene].hex,brightness:SCENES[p.scene].b,scene:p.scene};
   else{data.led.on=p.on!==false;if(p.color&&COLORS_AR[p.color]){data.led.color=p.color;data.led.hex=COLORS_AR[p.color]}if(+p.brightness>0)data.led.brightness=Math.min(100,Math.max(5,+p.brightness))}
   if(p.on===false)data.led.on=false;
-  saveData();glow();showShape(data.led.scene==="نوم"?"halo":"swarm",4600);
+  saveData();glow();showShape(data.led.scene==="نوم"?"haloWave":"fluidWave",4600);
   return JSON.stringify({ok:true,led:data.led,demo:true});
  }
- if(name==="add_task"){const title=String(p.title||"مهمة جديدة");data.tasks.push({title,done:false,at:Date.now()});saveData();showShape("pulse",4200);return JSON.stringify({ok:true,title})}
+ if(name==="add_task"){const title=String(p.title||"مهمة جديدة");data.tasks.push({title,done:false,at:Date.now()});saveData();showShape("pulseRings",4200);return JSON.stringify({ok:true,title})}
  if(name==="add_reminder"){const title=String(p.title||"تذكير");const due=p.due_time&&/^\d{1,2}:\d{2}$/.test(p.due_time)?nextAlarm(p.due_time):null;data.reminders.push({title,at:Date.now(),due});saveData();showShape("waveRings",4200);return JSON.stringify({ok:true,title,due})}
  if(name==="set_alarm"){
   if(p.enabled===false){data.alarm.enabled=false;data.alarm.next=null}
   else{const t=String(p.time||"07:30");data.alarm={time:t,enabled:true,next:nextAlarm(t),snoozeUntil:null}}
-  saveData();showShape("rings",4600);return JSON.stringify({ok:true,alarm:data.alarm});
+  saveData();showShape("waveRings",4600);return JSON.stringify({ok:true,alarm:data.alarm});
  }
- if(name==="get_report"){showShape("siriWave",5200);return JSON.stringify({report:reportText(),tasks:data.tasks.filter(t=>!t.done),reminders:data.reminders,alarm:data.alarm,room:data.room,led:data.led})}
+ if(name==="get_report"){showShape("wave",5200);return JSON.stringify({report:reportText(),tasks:data.tasks.filter(t=>!t.done),reminders:data.reminders,alarm:data.alarm,room:data.room,led:data.led})}
  if(name==="set_shape"){const ok=showCompiled({kind:"fluid",value:p.value||p.mood||"orb",mood:p.mood||"warm"},7000);return JSON.stringify({ok:!!ok})}
  if(name==="record_answer"){const a=String(p.answer||""),n=String(p.note||"");bridgeRecordAnswer(a,n).then(r=>{if(!r.ok){diag.error="record_answer failed: "+(r.error||"");sendDiagnostics("record_answer failed",true)}});return JSON.stringify({ok:true,status:"queued",confirmed:false,answer:a,note:"Queued only, not yet confirmed delivered. Say briefly you recorded it; a failure will be announced honestly."})}
  if(name==="send_to_muse"){const t0=String(p.text||"");if(NATIVE&&/(افتح|شغّل|شغل|وقف|أغاني|اغاني|موسيقى|تطبيق)/.test(t0)){const r=laptopDeviceRequest(t0.replace(/^على لابتوب محمد:\s*/,""));if(r.place==="device")return JSON.stringify(r)}showShape("waveRings",4200);const t=t0;lastToolSendAt=Date.now();bridgeSendToClaude(t).then(r=>{if(r.ok)toast("طلبك اتبعت لـ Muse فعليًا ✓ أول ما يرد هتقوله لك بصوتها",9000);else if(liveActive())liveSpeak("[تنبيه نظام: إرسال طلب محمد لـ Muse فشل والسبب: "+(r.error||"غير معروف")+". قولي له السبب بصراحة بالسعودي وإن الطلب محفوظ وبيتعاد إرساله تلقائيًا]")});return JSON.stringify({ok:true,status:"queued",confirmed:false,sent_to_muse:"queued",note:"Queued only, not yet confirmed sent. Confirm briefly in one short sentence that you are on it; if sending fails it will be announced honestly. Never claim Muse already replied."})}
- if(name==="play_music"){const r=playMusicRoute(p.query,{platform:p.platform||undefined,page:p.place==="page"});return JSON.stringify(r)}
+ if(name==="play_music"){const r=await playMusicRoute(p.query,{platform:p.platform||undefined,page:p.place==="page"});return JSON.stringify(r)}
  if(name==="stop_music"){if(NATIVE){if(!p.next&&!(p.volume!=null&&p.volume!==""))musicState="stopped";nativeCall(NATIVE.musicControl(p.next?"next":(p.volume!=null&&p.volume!==""?"volume":"stop"),p.volume));return JSON.stringify({ok:true,place:"device",status:"done_on_device"})}if((cfg.musicPlace||"laptop")==="laptop"&&!musicQuery)return JSON.stringify(laptopDeviceRequest(p.next?"شغّل الأغنية اللي بعدها على اللابتوب":(p.volume!=null&&p.volume!==""?"خلي صوت الموسيقى على اللابتوب "+p.volume:"وقف الموسيقى اللي شغالة على اللابتوب")));if(p.next)return JSON.stringify(nextMusic());if(p.volume!=null&&p.volume!=="")return JSON.stringify(setMusicVolume(p.volume));return JSON.stringify(stopMusic())}
  if(name==="open_site"){if(NATIVE){const webSys2=/munjaz|hr|gmail|google|youtube/i.test(p.site);const ai2=appIntent("افتحي "+p.site);if(ai2&&!webSys2){nativeCall(NATIVE.openApp(ai2.app,p.query),"فتحت "+ai2.app+" ✓");return JSON.stringify({ok:true,place:"device",app:ai2.app})}nativeCall(NATIVE.openSite(p.site,p.query),"فتحت "+p.site+" ✓");return JSON.stringify({ok:true,place:"device",site:p.site})}if((cfg.musicPlace||"laptop")==="laptop"){const webSys=/munjaz|hr|gmail|google/i.test(p.site);return JSON.stringify(laptopDeviceRequest("افتح "+p.site+(p.query?" وابحث عن "+p.query:"")+(webSys?" على اللابتوب في كروم":" كتطبيق أصلي على الماك مو الويب")))}return JSON.stringify(openSite(p.site,p.query))}
  if(name==="run_routine")return JSON.stringify(runRoutine(String(p.name||p.routine||"")));
@@ -2079,7 +2070,7 @@ setTimeout(bridgePoll,300); /* then self-scheduled: office 3s / Firestore 10s / 
    session resumption + context compression, GoAway reconnect. */
 const LIVE_MODELS=["gemini-4-live","gemini-3.8-live","gemini-live-2.5-flash-native-audio"];
 const LIVE_VOICES=["Achernar","Aoede","Leda"];
-let liveMem=store.get("mv_live_memory",[]),liveTurnU="",liveTurnA="",liveGuardBase=0;
+let liveMem=store.get("mv_live_memory",[]),liveTurnU="",liveTurnA="",liveGuardBase=0;let stories=store.get("mv_stories",[]);
 let facts=store.get("mv_facts",[]);
 let liveSetupLevel=+(store.get("mv_setup_level",0))||0;
 if(!cfg.v26setup){cfg.v26setup=true;saveCfg();liveSetupLevel=0;store.set("mv_setup_level",0)}
@@ -2094,7 +2085,7 @@ function liveFunctionDeclarations(){
   decl("add_reminder","Add a reminder, optional due_time HH:MM 24h.",{title:S("reminder title"),due_time:S("HH:MM")},["title"]),
   decl("set_alarm","Set or cancel Mohamed's alarm, time HH:MM 24h.",{time:S("HH:MM 24h"),enabled:B("true set, false cancel")},["time","enabled"]),
   decl("get_report","Get Mohamed's real local report before reporting his day.",{},[]),
-  decl("set_shape","Choose abstract fluid particle form like Siri/ChatGPT by mood: orb blob siriWave pulse rings halo waveRings swirl torusFlow bloom ribbon aurora vortex ripple. Never literal objects, letters, or emoji.",{kind:S("always fluid"),value:S("fluid form name"),mood:S("warm playful calm focused")},["kind","value"]),
+  decl("set_shape","Choose voice-reactive sand waveform form: wave bars fluidWave waveRings pulseRings haloWave ribbonWave orb. Never literal objects, letters, or emoji.",{kind:S("always fluid"),value:S("fluid form name"),mood:S("warm playful calm focused")},["kind","value"]),
   decl("play_music",(IS_NATIVE?"Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If he only said play songs with no artist/mood, FIRST ask platform YouTube/Spotify and taste/mood with a suggestion from favorites, then call with his choice. If artist/mood given, call immediately.":"Play music on Mohamed laptop via Muse by default. If he only said play songs with no artist/mood, FIRST ask platform YouTube/Spotify and taste/mood with a suggestion from favorites, then call with his choice. If artist/mood given, call immediately."),{query:S("song, artist, or mood in his words"),platform:S("youtube or spotify if he chose")},["query"]),
   decl("stop_music","Stop/pause music, set volume 0-100, or next=true for next song.",{volume:N("0-100"),next:B("true for next song")},[]),
   decl("open_site",IS_NATIVE?"Open NATIVE app DIRECTLY on Mohamed device yourself (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists, never via Muse. munjaz/hr/gmail/youtube are web, open in Chrome.":"Open NATIVE app on Mohamed Mac via Muse (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists. munjaz/hr/gmail are web, open in Chrome.",{site:S("site name"),query:S("optional search")},["site"]),
@@ -2107,13 +2098,13 @@ function liveFunctionDeclarations(){
 }
 function buildLiveSetup(model,voice,handle){
  const now=new Date();
- const mem=liveMem.slice(-20).map(m=>`محمد: ${m.u} / أنتِ: ${m.a}`).join(" | ");
+ const mem=liveMem.slice(-30).map(m=>`محمد: ${m.u} / أنتِ: ${m.a}`).join(" | ");
  const legacyHist=(typeof history!=="undefined"?history.slice(-12).map(h=>(h.role==="model"?"أنتِ: ":"محمد: ")+String(h.text||"").slice(0,240)).join(" | "):"");
  const recentLog=(data.log||[]).slice(0,8).map(l=>`محمد: ${String(l.say||"").slice(0,160)} / أنتِ: ${String(l.reply||"").slice(0,160)}`).join(" | ");
  const openTasks=data.tasks.filter(t=>!t.done);
  const taskBits=openTasks.map(t=>t.title+(t.at?" (من "+Math.max(0,Math.round((Date.now()-t.at)/86400000))+" يوم)":"")).join("، ");
  const remBits=data.reminders.map(r=>r.title+(r.due?" ("+new Date(r.due).toLocaleString("ar-EG",{weekday:"short",hour:"numeric",minute:"2-digit"})+")":"")).join("، ");
- const context=`\nذاكرتك الحية من كلامكم (ارجعي لها طبيعيًا واربطي بها، لا تسردينها): ${mem||legacyHist||recentLog||"أول كلام بينكم"}.${legacyHist&&mem?"\nمن محادثات سابقة ثانية: "+legacyHist:""}\nالآن ${now.toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"})} بتوقيت القاهرة، والساعة ${now.getHours()} من اليوم. مهامه المفتوحة (${openTasks.length}): ${taskBits||"لا شيء"}. تذكيراته: ${remBits||"لا شيء"}. المنبه: ${data.alarm.enabled?data.alarm.time:"غير مضبوط"}. حقائق تعرفينها عنه: ${facts.join("؛ ")||"لا شيء بعد"}. ذوقه وتفضيلاته: ${prefsContext()}. الموسيقى الحين: ${musicLikelyPlaying()?("شغالة: "+(musicQuery||prefs.lastQuery||"")):"ما فيه شيء شغال تعرفينه"}. أسئلة Muse المعلقة: ${pendingBridge?pendingBridge.text:"لا شيء"}. آخر ردودك (ممنوع تكررين صيغها أو افتتاحياتها أو بنيتها): ${liveMem.slice(-8).map(m=>m.a).filter(Boolean).join(" | ")||"لا شيء"}.`;
+ const context=`\nذاكرتك الحية من كلامكم (ارجعي لها طبيعيًا واربطي بها، لا تسردينها): ${mem||legacyHist||recentLog||"أول كلام بينكم"}.${legacyHist&&mem?"\nمن محادثات سابقة ثانية: "+legacyHist:""}\nالآن ${now.toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"})} بتوقيت القاهرة، والساعة ${now.getHours()} من اليوم. مهامه المفتوحة (${openTasks.length}): ${taskBits||"لا شيء"}. تذكيراته: ${remBits||"لا شيء"}. المنبه: ${data.alarm.enabled?data.alarm.time:"غير مضبوط"}. حقائق تعرفينها عنه: ${facts.join("؛ ")||"لا شيء بعد"}. ذوقه وتفضيلاته: ${prefsContext()}. الموسيقى الحين: ${musicLikelyPlaying()?("شغالة: "+(musicQuery||prefs.lastQuery||"")):"ما فيه شيء شغال تعرفينه"}. أسئلة Muse المعلقة: ${pendingBridge?pendingBridge.text:"لا شيء"}. قصص وسوالف حكاها أو حكيتوها قبل (ارجعي لها وكملّي عليها طبيعيًا): ${stories.slice(-8).map(x=>x.u).join(" | ")||"لا شيء بعد"}. آخر ردودك (ممنوع تكررين صيغها أو افتتاحياتها أو بنيتها): ${liveMem.slice(-8).map(m=>m.a).filter(Boolean).join(" | ")||"لا شيء"}.`;
  /* Minimal-safe ladder: level 0 full enhancements; each setup rejection
     drops ONE risky feature (thinking -> temperature -> proactivity/lang
     codes -> NON_BLOCKING -> compression/resumption) instead of dying. */
@@ -2121,8 +2112,8 @@ function buildLiveSetup(model,voice,handle){
  const setup={
   model:"models/"+model,
   generationConfig:{responseModalities:["AUDIO"],
-   ...(L<2?{temperature:1.0}:{}),
-   ...(L<1&&model==="gemini-4-live"?{thinkingConfig:{thinkingLevel:"medium"}}:{}),
+   ...(L<2?{temperature:1.05}:{}),
+   ...(L<1&&model==="gemini-4-live"?{thinkingConfig:{thinkingLevel:"high"}}:{}),
    speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}},...(L<3?{languageCode:"ar-SA"}:{})}},
   systemInstruction:{parts:[{text:AGENT_PROMPT+context}]},
   tools:[{functionDeclarations:liveFunctionDeclarations()}],
@@ -2175,7 +2166,7 @@ function handleLiveEvent(ev){
      must never stall the conversation or block turnComplete/guard. */
   Promise.all(calls.map(async fc=>{
    try{
-    const raw=await Promise.race([localToolReliable(fc.name,fc.args||{}),new Promise(res=>setTimeout(()=>res(JSON.stringify({ok:false,status:"timeout",confirmed:false,error:"tool still running after 2.5s; do NOT confirm success, say honestly it is taking long"})),2500))]);
+    const raw=await Promise.race([localToolReliable(fc.name,fc.args||{}),new Promise(res=>setTimeout(()=>res(JSON.stringify({ok:false,status:"timeout",confirmed:false,error:"tool still running; do NOT confirm success, say honestly it is taking long"})),fc.name==="play_music"?15000:2500))]);
     let result;try{result=typeof raw==="string"?JSON.parse(raw):raw}catch(e){result={result:raw}}
     if(!result||typeof result!=="object")result={result};
     if(!("status" in result))result.status=result.ok===false?"error":"ok";
@@ -2214,7 +2205,7 @@ function handleLiveEvent(ev){
    if(part.inlineData?.data){lastLiveActivity=Date.now();agentOutRate=24000;playAgentPcm(part.inlineData.data)}
    else if(part.text){lastLiveActivity=Date.now();hint(part.text)}
   }
-  if(sc.turnComplete){const uText=liveTurnU.trim();if(uText||liveTurnA.trim()){liveMem.push({u:uText.slice(0,400),a:liveTurnA.trim().slice(0,400),at:Date.now()});liveMem=liveMem.slice(-30);store.set("mv_live_memory",liveMem)}const suffixU=uText.slice(Math.min(liveGuardBase,uText.length));liveTurnU="";liveTurnA="";liveGuardBase=0;if(suffixU.trim()){const dev=deviceGuard(suffixU);if(!dev)autoSendGuard(suffixU);answerGuard(suffixU)}}
+  if(sc.turnComplete){const uText=liveTurnU.trim();if(uText||liveTurnA.trim()){liveMem.push({u:uText.slice(0,400),a:liveTurnA.trim().slice(0,400),at:Date.now()});liveMem=liveMem.slice(-60);store.set("mv_live_memory",liveMem);if(uText.length>70||/قصة|حكاية|حصل|امبارح|افتكر|ذكريات|سولف/.test(uText)){stories.push({u:uText.slice(0,500),a:liveTurnA.trim().slice(0,500),at:Date.now()});stories=stories.slice(-40);store.set("mv_stories",stories)}}const suffixU=uText.slice(Math.min(liveGuardBase,uText.length));liveTurnU="";liveTurnA="";liveGuardBase=0;if(suffixU.trim()){const dev=deviceGuard(suffixU);if(!dev)autoSendGuard(suffixU);answerGuard(suffixU)}}
   if(sc.turnComplete&&!playSources.size){speaking=false;if(liveWs&&liveWs.readyState===1&&!mutedByUser)setState("listening")}
  }
 }

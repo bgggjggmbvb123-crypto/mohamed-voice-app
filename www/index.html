@@ -125,7 +125,7 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
     <input type="text" id="bridgeCode" readonly autocomplete="off">
     <div class="row"><button class="btn" id="copyBridge">نسخ كود الجسر</button></div>
     <label>رابط جسر المكتب · Office bridge URL (اختياري)</label>
-    <input type="url" id="officeBridgeUrl" autocomplete="off" placeholder="https://voice-bridge.example.com">
+    <input type="url" id="officeBridgeUrl" autocomplete="off" placeholder="https://voice.divmo.dpdns.org">
     <p class="small">لو حطيت رابط جسر المكتب، الرسائل هتعدي عليه الأول وFirestore احتياطي بس. سيبه فاضي لو لسه ما اتعملش.</p>
     <p class="small">انسخ الكود ده والزقه لمحمد في الشات مرة واحدة، وبعدها أي سؤال من Muse هيوصلك بصوتها وترد تمام أو لا، وطلباتك لها هتوصل له. الكود سرّي، ما تشاركهوش مع حد.</p>
     <label>ElevenLabs Agent ID <span id="agentState"></span></label>
@@ -175,8 +175,8 @@ textarea{width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px 
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let keys=Object.assign({eleven:"",gemini:"",meta:""},store.get("mv_keys",{}));
-const PAGE_VERSION="v28";
-let cfg=Object.assign({voiceId:"pFZP5JQG7iQjIQuC4Bku",voiceName:"Lily - Velvety Actress",model:"eleven_v3",stability:.5,similarity:.85,style:.2,speed:.86,handsFree:true,musicService:"youtube",musicPlace:"laptop",voiceOn:true,setupDone:false,brain:"auto",mode:"gemini-live",agentId:"",officeBridgeUrl:"",v2:true,v3fix:true,liveFix:true},store.get("mv_cfg",{}));
+const PAGE_VERSION="v29";
+let cfg=Object.assign({voiceId:"pFZP5JQG7iQjIQuC4Bku",voiceName:"Lily - Velvety Actress",model:"eleven_v3",stability:.5,similarity:.85,style:.2,speed:.86,handsFree:true,musicService:"youtube",musicPlace:"laptop",voiceOn:true,setupDone:false,brain:"auto",mode:"gemini-live",agentId:"",officeBridgeUrl:"https://voice.divmo.dpdns.org",v2:true,v3fix:true,liveFix:true},store.get("mv_cfg",{}));
 /* One-time voice fix: v2 forced Flash (broken/warped Arabic). Restore the
    approved artifact sound exactly once; later settings changes are respected. */
 if(!cfg.v3fix){cfg.model="eleven_v3";cfg.voiceId="pFZP5JQG7iQjIQuC4Bku";cfg.voiceName="Lily - Velvety Actress";cfg.stability=.5;cfg.similarity=.85;cfg.style=.2;cfg.speed=.86;cfg.v3fix=true;store.set("mv_cfg",cfg)}
@@ -1840,7 +1840,7 @@ const BRIDGE_BASE="https://firestore.googleapis.com/v1/projects/presentation-fde
    empty = off), Firestore fallback. Firestore 429 (quota) triggers a
    60s poll backoff with NO requests at all, to stop quota burn. */
 var bridgeTransport="firestore",bridgeBackoffUntil=0,bridgePollTimer=null; /* var: renderDiag reads these before this section runs */
-function officeBridgeBase(){const u=String(cfg.officeBridgeUrl||"").trim().replace(/\/+$/,"");return /^https?:\/\//.test(u)?u:""}
+function officeBridgeBase(){const u=String(cfg.officeBridgeUrl||"https://voice.divmo.dpdns.org").trim().replace(/\/+$/,"");return /^https?:\/\//.test(u)?u:""}
 function bridgeBackoffActive(){return Date.now()<bridgeBackoffUntil}
 async function officeReq(method,path,body){
  const base=officeBridgeBase();if(!base)throw new Error("office bridge not configured");

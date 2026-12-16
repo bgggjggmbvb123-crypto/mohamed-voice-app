@@ -28,46 +28,75 @@ async function openApp(appName, query){
   if(r.ok && query && app==='Google Chrome') await run('open',['-a',app,'https://www.google.com/search?q='+encodeURIComponent(query)]);
   return {ok:r.ok,app,error:r.ok?'':('التطبيق '+app+' مش متثبت على الجهاز')};
 }
+async function fetchText(url,ms=8000){
+ const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);
+ try{const r=await fetch(url,{signal:c.signal,headers:{'User-Agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36','Accept-Language':'ar,en'}});return r.ok?await r.text():''}
+ catch(e){return ''}finally{clearTimeout(t)}
+}
+const normQ=s=>String(s||'').toLowerCase().replace(/[ً-ٰٟ]/g,'').replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[^a-z0-9\u0600-\u06FF ]/g,' ').replace(/\s+/g,' ').trim();
+function queryMatches(q,name,artist){
+ const hay=normQ(name+' '+artist), toks=normQ(q).split(' ').filter(w=>w.length>2);
+ if(!toks.length)return true;
+ return toks.some(w=>hay.includes(w));
+}
+async function spotifyTrackIds(q){
+ const html=await fetchText('https://open.spotify.com/search/'+encodeURIComponent(q));
+ const ids=[];const re=/spotify:track:([A-Za-z0-9]{22})|\/track\/([A-Za-z0-9]{22})/g;let m;
+ while((m=re.exec(html))&&ids.length<8){const id=m[1]||m[2];if(id&&!ids.includes(id))ids.push(id)}
+ return ids;
+}
+async function currentSpotify(){
+ const r=await osa('if application "Spotify" is running then tell application "Spotify" to return (player state as string) & "|" & (name of current track) & "|" & (artist of current track)');
+ const [state,name,artist]=String(r.out||'').trim().split('|');
+ return {playing:/playing/i.test(state||''),track:name||'',artist:artist||''};
+}
 async function playMusic(query, platform){
   const q = String(query||'أغاني عربية هادية').slice(0,200);
   if(platform==='spotify'){
     const opened = await openApp('Spotify');
     if(opened.ok){
-      await shell.openExternal('spotify:search:'+encodeURIComponent(q));
-      await new Promise(r=>setTimeout(r,2500));
-      // Press Enter in Spotify search to play top result, then ensure playing
-      await osa('tell application "System Events" to tell process "Spotify" to key code 36');
-      await new Promise(r=>setTimeout(r,800));
-      const st = await osa('tell application "Spotify" to return player state as string');
-      if(!/playing/i.test(st.out)) await osa('tell application "Spotify" to play');
-      return {ok:true,platform:'spotify',query:q,app:'Spotify'};
+      const ids=await spotifyTrackIds(q);
+      for(const id of ids.slice(0,4)){
+        await osa('tell application "Spotify" to play track "spotify:track:'+id+'"');
+        await new Promise(r=>setTimeout(r,1600));
+        const cur=await currentSpotify();
+        if(cur.playing&&queryMatches(q,cur.track,cur.artist))
+          return {ok:true,verified:true,platform:'spotify',query:q,track:cur.track,artist:cur.artist,app:'Spotify'};
+        if(cur.playing&&ids.length===1)
+          return {ok:true,verified:true,platform:'spotify',query:q,track:cur.track,artist:cur.artist,app:'Spotify'};
+      }
+      /* Could not verify the requested track on Spotify: exact YouTube. */
+      const yt=await playMusic(q,'youtube');
+      return Object.assign(yt,{fallback:'spotify track not verified, opened exact song on YouTube'});
     }
-    // Spotify app missing -> YouTube in Chrome, honestly reported
     const yt = await playMusic(q,'youtube');
     return Object.assign(yt,{fallback:'spotify app not installed, played on YouTube'});
   }
-  const url = 'https://www.youtube.com/results?search_query='+encodeURIComponent(q);
+  const html=await fetchText('https://www.youtube.com/results?search_query='+encodeURIComponent(q));
+  const m=html.match(/"videoId":"([A-Za-z0-9_-]{11})"/);
+  const url=m?('https://www.youtube.com/watch?v='+m[1]+'&autoplay=1'):('https://www.youtube.com/results?search_query='+encodeURIComponent(q));
   const r = await run('open',['-a','Google Chrome',url]);
   if(!r.ok) await shell.openExternal(url);
-  return {ok:true,platform:'youtube',query:q,app:'Google Chrome'};
+  return {ok:true,verified:false,platform:'youtube',query:q,track:q,app:'Google Chrome',exact:!!m};
 }
 /* Is the app already running? System Events check NEVER launches it,
    unlike `tell application "Spotify"` which starts the app. */
 async function appRunning(name){
-  const r = await osa('tell application "System Events" to return (exists process "'+name+'") as string');
+  /* `application X is running` never launches or activates the app. */
+  const r = await osa('return (application "'+name+'" is running) as string');
   return /true/i.test(r.out);
 }
 /* Player state + app volume, only when already running. */
 async function playerInfo(name){
   if(!(await appRunning(name))) return {app:name,running:false,playing:false,volume:null};
-  const r = await osa('tell application "'+name+'" to return (player state as string) & "|" & (sound volume as string)');
+  const r = await osa('if application "'+name+'" is running then tell application "'+name+'" to return (player state as string) & "|" & (sound volume as string)');
   const [state, vol] = String(r.out||'').trim().split('|');
   return {app:name,running:true,playing:/playing/i.test(state||''),volume:parseInt(vol)};
 }
 async function setAppVolume(name, v){
   v = Math.max(0,Math.min(100,Math.round(v)));
-  let r = await osa('tell application "'+name+'" to set sound volume to '+v);
-  if(!r.ok) r = await osa('tell application "'+name+'" to set sound volume to '+v); // retry once
+  let r = await osa('if application "'+name+'" is running then tell application "'+name+'" to set sound volume to '+v);
+  if(!r.ok) r = await osa('if application "'+name+'" is running then tell application "'+name+'" to set sound volume to '+v); // retry once, still non-launching
   return r.ok;
 }
 async function musicControl(action, value){
@@ -80,14 +109,14 @@ async function musicControl(action, value){
   if(action==='next'){
     for(const name of ['Spotify','Music']){
       const info = await playerInfo(name);
-      if(info.playing){ const r = await osa('tell application "'+name+'" to next track'); return {ok:r.ok,action,app:name}; }
+      if(info.playing){ const r = await osa('if application "'+name+'" is running then tell application "'+name+'" to next track'); return {ok:r.ok,action,app:name}; }
     }
     return {ok:false,action,error:'nothing playing'};
   }
   // stop/pause: only players that are actually running (never launch one)
   let paused = [];
   for(const name of ['Spotify','Music']){
-    if(await appRunning(name)){ const r = await osa('tell application "'+name+'" to pause'); if(r.ok) paused.push(name); }
+    if(await appRunning(name)){ const r = await osa('if application "'+name+'" is running then tell application "'+name+'" to pause'); if(r.ok) paused.push(name); }
   }
   return {ok:true,action:'stop',paused};
 }
@@ -135,8 +164,8 @@ function restoreDuckSync(){
   const restore = duckState; duckState = null;
   for(const d of restore){
     try{
-      const running = execFileSync('osascript',['-e','tell application "System Events" to return (exists process "'+d.app+'") as string'],{timeout:3000}).toString();
-      if(/true/i.test(running)) execFileSync('osascript',['-e','tell application "'+d.app+'" to set sound volume to '+d.from],{timeout:3000});
+      const running = execFileSync('osascript',['-e','return (application "'+d.app+'" is running) as string'],{timeout:3000}).toString();
+      if(/true/i.test(running)) execFileSync('osascript',['-e','if application "'+d.app+'" is running then tell application "'+d.app+'" to set sound volume to '+d.from],{timeout:3000});
     }catch(e){}
   }
 }

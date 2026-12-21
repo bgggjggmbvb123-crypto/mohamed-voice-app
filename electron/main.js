@@ -1,5 +1,6 @@
 const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, globalShortcut, powerSaveBlocker, Notification, dialog } = require('electron');
 const { SelfUpdater } = require('./updater');
+const freefall = require('./freefall');
 const { execFile, execFileSync } = require('child_process');
 const path = require('path');
 let win, tray, quitting = false, updateReady=false;
@@ -204,6 +205,22 @@ function registerDeviceIpc(){
   ipcMain.handle('device:duck',(e,a)=>duck(!!(a&&a.on)));
   ipcMain.handle('device:notify',(e,a)=>{ try{ new Notification({title:String(a&&a.title||'مساعد محمد'),body:String(a&&a.body||'')}).show(); return {ok:true}; }catch(err){ return {ok:false,error:String(err)}; } });
   ipcMain.handle('device:setAutoLaunch',(e,a)=>{ app.setLoginItemSettings({openAtLogin:!!(a&&a.on),openAsHidden:true}); return {ok:true}; });
+  /* Freefall is the hands: the assistant (voice) sends a screen task to
+     the running Freefall app over its local socket and reports the real
+     outcome back when it lands. Background mode only; Freefall's own
+     confirmations stay in force. */
+  ipcMain.handle('device:freefallCheck', ()=>freefall.check());
+  ipcMain.handle('device:freefallStop', ()=>freefall.stop());
+  ipcMain.handle('device:freefallRun', async (e,a)=>{
+    const started = await freefall.runTask(a&&a.text);
+    if(!started.ok) return started;
+    freefall.waitForTask(started.task_id).then(result=>{
+      try{ if(win&&!win.isDestroyed()) win.webContents.send('device:freefallDone',{task_id:started.task_id,text:String(a&&a.text||''),result}); }catch(err){}
+    }).catch(err=>{
+      try{ if(win&&!win.isDestroyed()) win.webContents.send('device:freefallDone',{task_id:started.task_id,text:String(a&&a.text||''),result:{ok:false,error:String(err&&err.message||err)}}); }catch(e2){}
+    });
+    return {ok:true,started:true,task_id:started.task_id};
+  });
   ipcMain.handle('device:openApp', (e,a)=>openApp(a&&a.app,a&&a.query));
   ipcMain.handle('device:playMusic', (e,a)=>playMusic(a&&a.query,a&&a.platform));
   ipcMain.handle('device:musicControl', (e,a)=>musicControl(a&&a.action,a&&a.value));

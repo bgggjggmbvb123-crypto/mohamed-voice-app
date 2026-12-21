@@ -2,6 +2,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('nativeDevice', {
   isNative: true,
   platform: 'macos',
+  freefallCheck: () => ipcRenderer.invoke('device:freefallCheck'),
+  freefallRun: (text) => ipcRenderer.invoke('device:freefallRun', { text }),
+  freefallStop: () => ipcRenderer.invoke('device:freefallStop'),
+  onFreefallDone: (cb) => ipcRenderer.on('device:freefallDone', (e,info) => { try{cb(info);}catch(err){} }),
   openApp: (app, query) => ipcRenderer.invoke('device:openApp', { app, query }),
   playMusic: (query, platform) => ipcRenderer.invoke('device:playMusic', { query, platform }),
   musicControl: (action, value) => ipcRenderer.invoke('device:musicControl', { action, value }),

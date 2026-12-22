@@ -127,8 +127,10 @@ class SelfUpdater {
       const asset = pickZipAsset(release);
       if (!asset) throw new Error('no mac zip asset in release ' + version);
       this.onStatus('available', { version });
-      const dir = path.join(this.app.getPath('userData'), 'update');
-      fs.rmSync(dir, { recursive: true, force: true });
+      /* Unique staging dir per attempt + shell rm: Electron's asar-aware
+         fs.rmSync dies with ENOTDIR on app.asar inside a staged .app. */
+      const dir = path.join(this.app.getPath('userData'), 'update-' + version + '-' + Date.now());
+      this.updateDir = dir;
       fs.mkdirSync(dir, { recursive: true });
       const zipPath = path.join(dir, asset.name);
       await download(asset.browser_download_url, zipPath, (pct, got, total) => this.onStatus('downloading', { version, percent: pct, received: got, total }));
@@ -164,7 +166,7 @@ class SelfUpdater {
     if (!targetApp) return { ok: false, error: 'cannot locate current .app' };
     try { fs.accessSync(path.dirname(targetApp), fs.constants.W_OK); }
     catch (e) { return { ok: false, error: 'app folder is not writable: ' + path.dirname(targetApp) }; }
-    const dir = path.join(this.app.getPath('userData'), 'update');
+    const dir = this.updateDir || path.join(this.app.getPath('userData'), 'update');
     const scriptPath = path.join(dir, 'swap.sh');
     const script = buildSwapScript({
       pid: process.pid,

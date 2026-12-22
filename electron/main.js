@@ -10,10 +10,37 @@ function createWindow() {
     width: 900, height: 900, backgroundColor: '#070a12', title: 'مساعد محمد الصوتي',
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   });
-  win.loadFile(path.join(__dirname, '..', 'www', 'index.html'));
+  loadRenderer();
   // Keep listening in background: hide instead of close
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
 }
+
+
+/* Instant updates: renderer (her brain/tools, ~245KB) loads from our
+   Firebase hosting so prompt/feature fixes land in seconds with no app
+   rebuild; bundled copy is the offline fallback. Only our own domain. */
+const RENDERER_URL='https://mohamed-voice-2026.web.app/app.html';
+let rendererETag='';
+async function loadRenderer(){
+  const local=path.join(__dirname,'..','www','index.html');
+  try{
+    const c=new AbortController();const t=setTimeout(()=>c.abort(),6000);
+    const r=await fetch(RENDERER_URL,{method:'HEAD',signal:c.signal,cache:'no-store'});
+    clearTimeout(t);
+    if(r.ok){rendererETag=r.headers.get('etag')||'';await win.loadURL(RENDERER_URL+'?v='+Date.now());return}
+    throw new Error('remote '+r.status);
+  }catch(e){ try{await win.loadFile(local)}catch(_){} }
+}
+/* While hidden in tray, pick up a newer renderer without interrupting
+   a live conversation. */
+setInterval(async()=>{
+  if(!win||win.isDestroyed()||win.isVisible())return;
+  try{
+    const r=await fetch(RENDERER_URL,{method:'HEAD',cache:'no-store'});
+    const et=r.headers.get('etag')||'';
+    if(r.ok&&et&&rendererETag&&et!==rendererETag){rendererETag=et;win.loadURL(RENDERER_URL+'?v='+Date.now()).catch(()=>{})}
+  }catch(e){}
+},10*60*1000);
 
 /* ===== Direct local device control (no Muse middleman) ===== */
 const APPS = { 'Spotify':'Spotify','WhatsApp':'WhatsApp','Google Chrome':'Google Chrome','Chrome':'Google Chrome','VS Code':'Visual Studio Code','Visual Studio Code':'Visual Studio Code','Finder':'Finder','Music':'Music','Telegram':'Telegram','zoom.us':'zoom.us','Zoom':'zoom.us','Notes':'Notes','Calendar':'Calendar','Safari':'Safari','Firefox':'Firefox','Discord':'Discord','Slack':'Slack','Figma':'Figma','Microsoft Excel':'Microsoft Excel','Microsoft Word':'Microsoft Word','Microsoft PowerPoint':'Microsoft PowerPoint' };

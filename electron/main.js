@@ -201,7 +201,12 @@ function restoreDuckSync(){
 function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webContents.send('update:status',{status,version:info&&info.version||'',message:info&&info.message||''}); }catch(e){} }
 function refreshTrayMenu(){
   if(!tray) return;
-  refreshTrayMenu();
+  const items=[
+    {label:'افتح المساعد',click:()=>{win.show();win.focus();win.webContents.send('device:wake')}},
+  ];
+  if(updateReady) items.push({label:'ثبّت التحديث دلوقتي',click:()=>installUpdateNow()});
+  items.push({type:'separator'},{label:'اقفل خالص',click:()=>{quitting=true;app.quit()}});
+  tray.setContextMenu(Menu.buildFromTemplate(items));
 }
 function installUpdateNow(){
   if(!updater) return {ok:false,error:'updater unavailable'};

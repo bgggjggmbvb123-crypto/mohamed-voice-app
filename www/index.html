@@ -250,8 +250,17 @@ function toast(msg,ms=9000){const t=$("toast");t.textContent=msg;t.classList.add
 try{if(NATIVE&&typeof NATIVE.onUpdate==="function")NATIVE.onUpdate(u=>{
  if(!u)return;
  if(u.status==="available")toast("في تحديث جديد بيتنزل دلوقتي",12000);
- else if(u.status==="downloaded")toast("التحديث جاهز ✓ دوس «ثبّت دلوقتي» وهيتثبت ويفتح لوحده",15000);
+ else if(u.status==="downloaded"){toast("التحديث جاهز ✓",60000);showInstallUpdateBtn()}
 });}catch(e){}
+
+function showInstallUpdateBtn(){
+ let b=document.getElementById("installUpdateBtn");
+ if(!b){b=document.createElement("button");b.id="installUpdateBtn";b.textContent="ثبّت التحديث دلوقتي";
+  b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9999;padding:14px 28px;border-radius:999px;border:1px solid rgba(255,215,150,.6);background:rgba(20,16,8,.92);color:#ffd796;font-size:17px;font-weight:700;cursor:pointer;box-shadow:0 8px 32px rgba(0,0,0,.5)";
+  b.onclick=()=>{b.textContent="بيتثبت…";try{NATIVE.installUpdate()}catch(e){}};
+  document.body.appendChild(b);}
+ b.style.display="block";
+}
 const STATUS={idle:"Ready",connecting:"Connecting",listening:"Listening",thinking:"Thinking",speaking:"Speaking",interrupted:"Interrupted",muted:"Muted",error:"Disconnected",tap:"Tap once",blocked:"Mic blocked"};
 let statusTimer=null;
 function setState(s){if(s!==state){stateChangedAt=Date.now();if(s==="thinking"){thinkingSince=Date.now();if(!expectAudioSince)expectAudioSince=Date.now();watchdogNudgedAt=0}if(s==="listening"||s==="speaking")expectAudioSince=s==="speaking"?0:expectAudioSince}state=s;duckForState(s);const word=STATUS[s]||s;const el=$("status");clearInterval(statusTimer);let i=0;

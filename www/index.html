@@ -269,198 +269,497 @@ function hint(t){$("hint").textContent=t||""}
 function withTimeout(p,ms,label){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error((label||"timeout")+" "+ms+"ms")),ms))])}
 async function fetchT(url,opts,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);try{return await fetch(url,Object.assign({},opts,{signal:c.signal}))}finally{clearTimeout(t)}}
 /* =====================================================================
-   SAND-PARTICLE BEING — fluid Siri/ChatGPT-style particle presence.
-   Thousands of gold/cyan grains scatter, swirl and gather into abstract
-   liquid orb forms per action/state. Sand physics, pointer repulsion.
+   PARTICLE AGENT — faceless bust figure (ported from Mohamed's
+   particle-agent.tsx, plain WebGL, no dependencies). Replaces the old
+   sand orb: same figure, same state animations (idle cursor-follow,
+   listening, thinking bands, voice rings from the ears, reading eyes,
+   speaking mouth line, halo ring, error glitch, asleep, streaming,
+   research grid, review beam, analyse columns). Rig/arms/hug from the
+   React component are omitted — nothing here drives them.
    ===================================================================== */
 const clamp01=v=>Number.isFinite(v)?Math.min(1,Math.max(0,v)):0;
 const approach=(c,t,rate,dt)=>c+(t-c)*(1-Math.exp(-rate*dt));
-let orbLevel=0,micLevel=0;
-const cv=$("orb"),ctx=cv.getContext("2d");
-const CORES=navigator.hardwareConcurrency||4,MEM=navigator.deviceMemory||4;
-const N=(innerWidth<700||CORES<=4||MEM<=2)?6000:(CORES>=8&&MEM>=8?12000:9000);
-const P={x:new Float32Array(N),y:new Float32Array(N),z:new Float32Array(N),
- vx:new Float32Array(N),vy:new Float32Array(N),vz:new Float32Array(N),
- tx:new Float32Array(N),ty:new Float32Array(N),tz:new Float32Array(N),
- seed:new Float32Array(N),mix:new Float32Array(N),size:new Float32Array(N)};
-for(let i=0;i<N;i++){const a=Math.random()*6.283,b=Math.acos(2*Math.random()-1),r=Math.cbrt(Math.random())*1.4;
- P.x[i]=r*Math.sin(b)*Math.cos(a);P.y[i]=r*Math.cos(b);P.z[i]=r*Math.sin(b)*Math.sin(a);
- P.seed[i]=Math.random()*100;P.mix[i]=Math.random();P.size[i]=.6+Math.random()*1.5;}
+let orbLevel=0,micLevel=0,envLevel=0;
+const cv=$("orb");
+let pointer={x:-9,y:-9,active:false,vx:0,vy:0},drag=null,swellTarget=1,swell=1;
 const R=Math.random,TAU=Math.PI*2;
-function cloud(fn){const a=new Float32Array(N*3);for(let i=0;i<N;i++){const p=fn(i/N,i);a[i*3]=p[0];a[i*3+1]=p[1];a[i*3+2]=p[2]||0}return a}
-const jit=(v,s)=>v+(R()-.5)*s;
-/* Fluid orb forms only — Siri / ChatGPT voice / ElevenLabs style.
-   Abstract liquid light, never literal objects, letters or emoji. */
-const SHAPES={
- orb:()=>cloud((t,i)=>{const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.399963;return[Math.cos(a)*r*.82,y*.82,Math.sin(a)*r*.82]}),
- /* Record waveform: columns of sand, height driven live by voice bands */
- wave:()=>cloud((t,i)=>{const col=i%72,x=-1.08+col*(2.16/71);return[x,(R()*2-1), (R()-.5)*.10]}),
- bars:()=>cloud((t,i)=>{const col=i%36,x=-1.02+col*(2.04/35);return[x,(R()*2-1)*.92,(R()-.5)*.08]}),
- fluidWave:()=>cloud((t,i)=>{const x=(R()*2-1)*1.1;return[x,Math.sin(x*3.4)*.28+(R()-.5)*.34,(R()-.5)*.18]}),
- waveRings:()=>cloud((t,i)=>{const ring=i%5,a=R()*TAU,r=.25+ring*.17;return[Math.cos(a)*r,Math.sin(a)*r,Math.sin(a*3+ring)*.12]}),
- pulseRings:()=>cloud((t,i)=>{const ring=i%6,a=R()*TAU,r=.16+ring*.145;return[Math.cos(a)*r,Math.sin(a)*r,Math.sin(a*2+ring)*.05]}),
- haloWave:()=>cloud(t=>{const a=R()*TAU,b=R()*TAU,Rr=.78,r=.09;const x=(Rr+r*Math.cos(b))*Math.cos(a),y0=(Rr+r*Math.cos(b))*Math.sin(a);return[x,y0*.62+r*Math.sin(b),y0*.55]}),
- ribbonWave:()=>cloud(t=>{const a=t*TAU*2.2;return[Math.cos(a)*.7,Math.sin(a*2)*.45,Math.sin(a)*.7]}),
+
+/* --- bust shape (same proportions/sections as source) --- */
+function mulberry(seed){let a=seed;return()=>{a=(a+0x6d2b79f5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296}}
+const smooth01=(a,b,x)=>{const t=clamp01((x-a)/(b-a));return t*t*(3-2*t)};
+function smoothMax(a,b,k){const h=Math.max(k-Math.abs(a-b),0)/k;return Math.max(a,b)+h*h*k*0.25}
+const normalize3=v=>{const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l]};
+const BUST_TOP=1,BUST_BOTTOM=-1.1,BUST_LIFT=0.05,NECK=0.16,SHOULDER=1.0,COLLAR=-0.1;
+function bustSection(y){
+ const t=(y-0.5)/0.5;let hx=0,hz=0;
+ if(Math.abs(t)<1){const c=Math.sqrt(1-t*t);hx=0.37*c*(1+0.3*t);hz=0.42*c*(1+0.2*t)}
+ let bx=0,bz=0;
+ if(y<0.3){const slope=NECK+(COLLAR-y)*1.9;
+  bx=-smoothMax(-smoothMax(NECK,slope,0.16),-SHOULDER,0.3);
+  bz=NECK+0.14*smooth01(COLLAR,COLLAR-0.5,y)}
+ return{rx:smoothMax(hx,bx,0.03),rz:smoothMax(hz,bz,0.03),
+  cz:-0.03+0.07*smooth01(-0.1,0.25,y),n:2+0.6*smooth01(COLLAR-0.05,COLLAR-0.55,y)};
+}
+function bustPoint(y,theta){
+ const{rx,rz,cz,n}=bustSection(y),c=Math.cos(theta),s=Math.sin(theta),e=2/n;
+ return[rx*Math.sign(c)*Math.abs(c)**e,y,cz+rz*Math.sign(s)*Math.abs(s)**e];
+}
+function collectShape(count,each){
+ const pos=new Float32Array(count*3),nor=new Float32Array(count*3);
+ for(let i=0;i<count;i++){const[p,n]=each(i);pos.set(p,i*3);nor.set(n,i*3)}
+ return{pos,nor};
+}
+function buildBust(count){
+ const rand=mulberry(7),STEPS=600,dy=(BUST_TOP-BUST_BOTTOM)/STEPS;
+ const cdf=new Float32Array(STEPS);let total=0;
+ for(let i=0;i<STEPS;i++){
+  const a=bustSection(BUST_TOP-i*dy),b=bustSection(BUST_TOP-(i+1)*dy);
+  const girth=a.rx+a.rz+b.rx+b.rz;
+  const slope=Math.hypot(dy,(b.rx+b.rz-a.rx-a.rz)/2);
+  total+=girth*slope;cdf[i]=total;
+ }
+ const EPS=0.004;
+ return collectShape(count,()=>{
+  const pick=rand()*total;let lo=0,hi=STEPS-1;
+  while(lo<hi){const mid=(lo+hi)>>1;if(cdf[mid]<pick)lo=mid+1;else hi=mid}
+  const y=BUST_TOP-(lo+rand())*dy;
+  const{rx,rz}=bustSection(y),big=Math.max(rx,rz)||1;let theta=0;
+  for(let tries=0;tries<12;tries++){
+   theta=rand()*TAU;
+   const speed=Math.hypot(rx*Math.sin(theta),rz*Math.cos(theta));
+   if(rand()*big<=speed)break;
+  }
+  const p=bustPoint(y,theta);
+  const a=bustPoint(y,theta+EPS),b=bustPoint(y,theta-EPS);
+  const c=bustPoint(y+EPS,theta),d=bustPoint(y-EPS,theta);
+  const tu=[a[0]-b[0],a[1]-b[1],a[2]-b[2]],tv=[c[0]-d[0],c[1]-d[1],c[2]-d[2]];
+  let n=normalize3([tu[1]*tv[2]-tu[2]*tv[1],tu[2]*tv[0]-tu[0]*tv[2],tu[0]*tv[1]-tu[1]*tv[0]]);
+  const out=p[0]*n[0]+(Math.max(0,y-0.5)+0.05)*n[1]+(p[2]-bustSection(y).cz)*n[2];
+  if(out<0)n=[-n[0],-n[1],-n[2]];
+  p[1]+=BUST_LIFT;
+  return[p,n];
+ });
+}
+const EYE={x:0.15,y:BUST_LIFT+0.47,halfWidth:0.066,halfHeight:0.02};
+function buildEyes(count){
+ const rand=mulberry(83);
+ return collectShape(count,i=>{
+  const side=i%2===0?1:-1;let u=0,v=0;
+  do{u=rand()*2-1;v=rand()*2-1}while(Math.abs(v)>(1-u*u)**0.7);
+  const x=side*(EYE.x+u*EYE.halfWidth);
+  const y=EYE.y+v*EYE.halfHeight+0.012*u;
+  const{rx,rz,cz,n}=bustSection(y-BUST_LIFT);
+  const fx=Math.min(0.999,Math.abs(x)/rx);
+  const depth=(1-fx**n)**(1/n);
+  const z=cz+rz*depth+0.006;
+  return[[x,y,z],normalize3([x/(rx*rx),0,(rz*depth)/(rz*rz)])];
+ });
+}
+
+/* --- shaders (source patterns; limbs/hug/rig removed) --- */
+const FIG_VERT=`
+attribute vec3 aPos;attribute vec3 aNor;attribute vec3 aSeed;attribute float aKind;
+uniform vec2 uCenter;uniform vec2 uScale;uniform float uSize;uniform float uTime;
+uniform vec2 uBody;uniform vec2 uHead;uniform float uRoll;
+uniform vec3 uPointer;uniform vec2 uRipple;
+uniform float uListen,uThink,uGrid,uRows,uBars,uVoice,uEyes,uHalo,uSpeak,uGlitch,uSleep,uShed;
+uniform float uLevel;uniform vec2 uMouth;uniform float uDensity;
+varying float vAlpha;varying vec3 vColor;
+const float CAMERA=5.0;const float CHIN=${BUST_LIFT.toFixed(3)};
+const vec2 EYE=vec2(${EYE.x.toFixed(3)},${EYE.y.toFixed(3)});
+const vec2 EYE_HALF=vec2(${EYE.halfWidth.toFixed(3)},${EYE.halfHeight.toFixed(3)});
+float hash(float n){return fract(sin(n*12.9898)*43758.5453);}
+vec3 turn(vec3 v,vec2 by){
+ float cy=cos(by.x),sy=sin(by.x),cp=cos(by.y),sp=sin(by.y);
+ vec3 a=vec3(cy*v.x+sy*v.z,v.y,-sy*v.x+cy*v.z);
+ return vec3(a.x,cp*a.y-sp*a.z,sp*a.y+cp*a.z);
+}
+void main(){
+ vec3 n0=normalize(aNor+0.0001);
+ float surface=1.0-step(0.5,aKind);
+ float isEye=step(0.5,aKind)*(1.0-step(1.5,aKind));
+ float isRing=step(1.5,aKind);
+ float hy=aPos.y-CHIN;
+ float head=smoothstep(0.08,0.26,hy);
+ float front=smoothstep(0.0,0.6,n0.z);
+ float around=atan(aPos.x,aPos.z);
+ float glow=0.0;float lift=0.0;
+ glow+=uListen*head*front*0.16;
+ float reach=distance(aPos,vec3(0.0,CHIN+0.5,0.35));
+ float ring=exp(-pow((reach-uRipple.x*1.7)*8.0,2.0))*exp(-uRipple.x*2.2)*uRipple.y;
+ glow+=ring*0.8;lift+=ring*0.05;
+ float band=floor(hy*10.0);
+ float speed=(hash(band)-0.5)*5.0;
+ float streak=pow(0.5+0.5*sin(around*2.0+uTime*speed+hash(band+7.0)*6.283),5.0);
+ float climb=pow(0.5+0.5*sin(aPos.y*7.0-uTime*4.5),10.0);
+ glow+=uThink*mix(climb*0.55,streak*1.1,head);
+ lift+=uThink*head*streak*0.035*(0.5+aSeed.z);
+ float lat=smoothstep(0.9,1.0,abs(sin(hy*22.0)));
+ float lon=smoothstep(0.9,1.0,abs(sin(around*4.0+uTime*0.5)));
+ glow+=uGrid*max(lat,lon)*mix(0.35,1.0,head)*0.9;
+ float row=floor(aPos.y*14.0);
+ float inked=step(fract(aPos.y*14.0),0.3)*step(0.12,hash(row+3.0));
+ float belowChin=CHIN-aPos.y;
+ float pageHalf=max(0.4*smoothstep(0.1,-0.05,belowChin),clamp(0.16+(belowChin-0.1)*1.9,0.2,1.0));
+ float across=mix(aPos.x/(pageHalf*1.8),around/3.7,head)+0.5;
+ float text=inked*step(0.0,across)*step(across,0.7+0.3*hash(row));
+ float page=mix(front,smoothstep(-0.45,0.0,n0.z),head);
+ float pass=min(fract(uTime*0.28)/0.6,1.0);
+ float beamY=1.15-pass*2.4;
+ float beam=exp(-pow((aPos.y-beamY)*14.0,2.0));
+ float ink=mix(0.62,0.34,head);
+ glow+=uRows*page*(text*smoothstep(beamY,beamY+0.05,aPos.y)*ink+beam*0.5);
+ float cell=aPos.x*8.0+0.5;
+ float level=-1.0+(0.45+0.55*(0.5+0.5*sin(uTime*1.6+hash(floor(cell))*6.283)))*2.0;
+ float inColumn=step(0.18,fract(cell));
+ float cap=exp(-pow((aPos.y-level)*18.0,2.0));
+ glow+=uBars*front*inColumn*(step(aPos.y,level)*0.4+cap*0.9);
+ float heard=distance(vec3(abs(aPos.x),aPos.yz),vec3(0.34,CHIN+0.5,0.0));
+ float spread=pow(0.5+0.5*sin(heard*26.0-uTime*6.0),4.0)*exp(-heard*0.9);
+ float entry=exp(-heard*heard*40.0);
+ glow+=uVoice*(spread*(1.1+uLevel*1.5)+entry*(0.4+uLevel*0.9));
+ lift+=uVoice*spread*uLevel*0.08;
+ float blinkAt=fract(uTime*0.23);
+ float shut=smoothstep(0.0,0.03,blinkAt)*(1.0-smoothstep(0.03,0.09,blinkAt));
+ float open=uEyes*(1.0-0.93*shut);
+ float stop=floor(fract(uTime*0.42)*5.0)/4.0;
+ float gaze=(stop-0.5)*0.05*uEyes;
+ vec3 home=aPos;
+ if(isEye>0.5){home.y=EYE.y+(home.y-EYE.y)*open;home.x+=gaze;}
+ float eyeSide=sign(aPos.x-gaze+0.0001);
+ vec2 fromEye=vec2(abs(aPos.x-gaze)-EYE.x,aPos.y-EYE.y);
+ vec2 eyeSq=EYE_HALF*EYE_HALF;
+ float haloE=exp(-(fromEye.x*fromEye.x/(3.2*eyeSq.x)+fromEye.y*fromEye.y/(10.0*eyeSq.y)));
+ float drawn=open*exp(-(fromEye.x*fromEye.x/(2.0*eyeSq.x)+fromEye.y*fromEye.y/(4.4*eyeSq.y)))*front*head*surface;
+ float lineX=clamp(fromEye.x,-EYE_HALF.x*0.8,EYE_HALF.x*0.8);
+ float outer=smoothstep(EYE.x-1.7*EYE_HALF.x,EYE.x-0.9*EYE_HALF.x,abs(aPos.x-gaze));
+ float bridge=exp(-(aPos.x*aPos.x/(0.5*EYE.x*EYE.x)+fromEye.y*fromEye.y/(14.0*eyeSq.y)));
+ home.x+=eyeSide*(lineX-fromEye.x)*drawn*0.55*outer;
+ home.y-=fromEye.y*drawn*0.55*outer;
+ glow+=drawn*0.7+open*(haloE*0.45+bridge*0.22)*front*head*surface;
+ lift-=open*haloE*outer*front*head*0.03;
+ vec2 inEye=vec2(abs(aPos.x)-EYE.x,aPos.y-EYE.y)/EYE_HALF;
+ float core=exp(-(inEye.x*inEye.x*1.1+inEye.y*inEye.y*2.6));
+ float spoken=step(0.0,uMouth.x);
+ float babble=abs(sin(uTime*7.0)*sin(uTime*2.3+1.0))*(0.6+0.4*sin(uTime*13.0));
+ float mouthHalf=mix(0.21,0.085*mix(1.0,uMouth.y,0.35),spoken);
+ float mouthX=aPos.x/mouthHalf;
+ float lips=max(0.0,1.0-abs(mouthX));
+ float waveform=(0.01+0.075*babble*abs(sin(aPos.x*46.0+uTime*9.0)))*lips;
+ float slit=(0.005+0.024*max(uMouth.x,0.0))*max(0.0,1.0-mouthX*mouthX);
+ float wave=mix(waveform,slit,spoken);
+ float mouthY=abs(aPos.y-(CHIN+0.3));
+ glow+=uSpeak*step(mouthY,wave)*front*surface*mix(1.3,0.6,spoken);
+ float slice=floor(aPos.y*16.0);
+ float beat=floor(uTime*7.0);
+ float slip=(hash(slice+beat*1.7)-0.5)*step(0.72,hash(slice*3.1+beat));
+ home.x+=uGlitch*slip*0.22*surface;
+ glow+=uGlitch*abs(slip)*0.9;
+ home*=1.0+uSleep*0.012*sin(uTime*1.2);
+ float leaving=uShed*step(aSeed.x,0.32)*head*surface*smoothstep(0.1,0.3,abs(aPos.x));
+ float trip=fract(uTime*0.25+aSeed.y);
+ home+=leaving*0.9*vec3(sign(aPos.x)*trip*(0.5+aSeed.z),trip*trip*0.35+(aSeed.z-0.5)*trip*0.3,(aSeed.x-0.16)*trip);
+ glow+=leaving*(1.0-trip)*0.6;
+ float fade=1.0-leaving*trip;
+ float ringTip=0.22;
+ float ringSwing=uTime*0.45;
+ vec3 ringAxis=vec3(sin(ringTip)*cos(ringSwing),cos(ringTip),sin(ringTip)*sin(ringSwing));
+ vec3 ringU=normalize(cross(vec3(0.0,1.0,0.0),ringAxis));
+ vec3 ringV=cross(ringAxis,ringU);
+ vec3 ringC=vec3(0.0,CHIN+1.17+0.015*sin(uTime*0.9),0.0);
+ float ringR=uHalo*0.42;
+ float ringHalf=0.016;
+ vec3 fromRing=aPos-ringC;
+ float off=dot(fromRing,ringAxis);
+ vec3 inPlane=fromRing-off*ringAxis;
+ float gap=max(abs(length(inPlane)-ringR)-ringHalf,0.0);
+ float shine=exp(-(gap*gap+off*off)/0.03);
+ glow+=uHalo*surface*shine*0.45;
+ float trail=0.0;
+ if(isRing>0.5){
+  float angle=aSeed.x*6.283;
+  float acrossR=aSeed.y*2.0-1.0;
+  float radius=ringR+uHalo*acrossR*ringHalf;
+  home=ringC+radius*(cos(angle)*ringU+sin(angle)*ringV)+ringAxis*(aSeed.z-0.5)*0.008;
+  float body=1.0-acrossR*acrossR;
+  trail=uHalo*body*(0.7+0.2*sin(angle-uTime*1.1));
+  vec2 inHead=vec2(home.x/0.48,(home.y-CHIN-0.52)/0.56);
+  float hidden=smoothstep(0.02,-0.06,home.z)*smoothstep(1.0,0.86,dot(inHead,inHead));
+  trail*=(1.0-hidden)*mix(0.55,1.0,smoothstep(-0.3,0.2,home.z));
+ }
+ vec3 drift=vec3(sin(uTime*(0.5+aSeed.x)+aSeed.y*6.283),cos(uTime*(0.4+aSeed.y)+aSeed.z*6.283),sin(uTime*(0.45+aSeed.z)+aSeed.x*6.283));
+ vec3 p=home+(drift*0.007+n0*lift)*surface;
+ float bend=smoothstep(-0.05,0.3,hy);
+ vec3 pivot=vec3(0.0,CHIN+0.02,0.0);
+ p=turn(p-pivot,uHead*bend);
+ vec3 n=turn(n0,uHead*bend);
+ float cr=cos(uRoll*bend),sr=sin(uRoll*bend);
+ p=vec3(cr*p.x-sr*p.y,sr*p.x+cr*p.y,p.z)+pivot;
+ n=vec3(cr*n.x-sr*n.y,sr*n.x+cr*n.y,n.z);
+ p=turn(p,uBody);n=turn(n,uBody);
+ float persp=CAMERA/(CAMERA-p.z);
+ vec2 screen=p.xy*persp;
+ vec2 away=screen-uPointer.xy;
+ float near=exp(-dot(away,away)*14.0)*uPointer.z;
+ screen+=normalize(away+0.0001)*near*0.09;
+ gl_Position=vec4(uCenter+screen*uScale,0.0,1.0);
+ vec3 toCamera=normalize(vec3(-p.xy,CAMERA-p.z));
+ float facing=dot(n,toCamera);
+ float rim=pow(1.0-clamp(abs(facing),0.0,1.0),2.4);
+ float key=max(dot(n,normalize(vec3(-0.5,0.8,0.55))),0.0);
+ float bounce=max(dot(n,normalize(vec3(0.0,-0.85,0.5))),0.0);
+ float light=0.07+0.45*key*key+1.1*rim+0.7*pow(bounce,3.0);
+ light*=1.0-0.3*max(max(uGrid,uRows),max(uBars,max(uThink,max(uVoice,uEyes))));
+ light+=glow+near*0.45;
+ light=mix(light,0.8*open*core,isEye);
+ light*=mix(1.0,0.3+0.14*sin(uTime*1.2),uSleep);
+ light*=fade;
+ light*=mix(0.1,1.0,smoothstep(-0.2,0.15,facing));
+ float hem=smoothstep(-1.0,-0.3,aPos.y);
+ hem=mix(hem,smoothstep(-0.92,-0.62,aPos.y),uRows);
+ light*=hem;
+ light*=0.85+0.15*sin(uTime*1.3+aSeed.x*40.0);
+ light=mix(light,trail,isRing);
+ light*=uDensity;
+ vColor=vec3(1.0);
+ float bodySize=max(1.0,uSize*(0.8+0.7*light)*persp*(0.75+0.5*aSeed.y)*(1.0+isRing));
+ gl_PointSize=bodySize;
+ vAlpha=clamp(light,0.0,1.0);
+}`;
+const FIG_FRAG=`
+precision mediump float;varying float vAlpha;varying vec3 vColor;
+void main(){
+ float d=length(gl_PointCoord-0.5);
+ float a=smoothstep(0.5,0.25,d)*vAlpha;
+ gl_FragColor=vec4(vColor*a,a);
+}`;
+const FIG_PATTERNS={listening:"uListen",thinking:"uThink",research:"uGrid",review:"uRows",analyse:"uBars",voice:"uVoice",reading:"uEyes",halo:"uHalo",speaking:"uSpeak",error:"uGlitch",asleep:"uSleep",streaming:"uShed"};
+const FIG_POSE={
+ listening:{yaw:0,pitch:0.16,roll:0,follow:0.5},
+ thinking:{yaw:0.34,pitch:-0.16,roll:0,follow:0.15},
+ voice:{yaw:0,pitch:0.05,roll:0.12,follow:0.2},
+ reading:{yaw:0,pitch:0.1,roll:0,follow:0.45},
+ halo:{yaw:0,pitch:-0.06,roll:0,follow:0.6},
+ error:{yaw:0,pitch:0.04,roll:-0.1,follow:0.3},
+ asleep:{yaw:0,pitch:0.34,roll:0.1,follow:0},
+ streaming:{yaw:0.25,pitch:-0.04,roll:0,follow:0.3},
 };
+const FIG_REST={yaw:0,pitch:0,roll:0,follow:1};
+
+let figure=null,figureState="idle",figureOverride=null,figureOverrideUntil=0;
+function createFigure(){
+ let gl=null;
+ try{gl=cv.getContext("webgl",{alpha:true,antialias:false,premultipliedAlpha:true})}catch(e){}
+ if(!gl)return null;
+ const compile=(type,src)=>{const sh=gl.createShader(type);if(!sh)return null;
+  gl.shaderSource(sh,src);gl.compileShader(sh);
+  return gl.getShaderParameter(sh,gl.COMPILE_STATUS)?sh:null};
+ const vert=compile(gl.VERTEX_SHADER,FIG_VERT),frag=compile(gl.FRAGMENT_SHADER,FIG_FRAG);
+ const program=gl.createProgram();
+ if(!vert||!frag||!program)return null;
+ gl.attachShader(program,vert);gl.attachShader(program,frag);gl.linkProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))return null;
+ gl.useProgram(program);
+ const surface=innerWidth<640?26000:45000,eyes=2400,rings=9000;
+ const count=surface+eyes+rings;
+ const bust=buildBust(surface),eyeShape=buildEyes(eyes);
+ const target={pos:new Float32Array(count*3),nor:new Float32Array(count*3)};
+ target.pos.set(bust.pos);target.pos.set(eyeShape.pos,surface*3);
+ target.nor.set(bust.nor);target.nor.set(eyeShape.nor,surface*3);
+ for(let i=surface+eyes;i<count;i++){target.pos[i*3+1]=BUST_LIFT+0.86;target.nor[i*3+1]=1}
+ const kind=new Float32Array(count);
+ kind.fill(1,surface,surface+eyes);kind.fill(2,surface+eyes,count);
+ const pos=new Float32Array(count*3),vel=new Float32Array(count*3);
+ const stiff=new Float32Array(count),seed=new Float32Array(count*3);
+ for(let i=0;i<count;i++){stiff[i]=14+Math.random()*26;
+  for(let k=0;k<3;k++)seed[i*3+k]=Math.random()}
+ for(let i=0;i<count*3;i++)pos[i]=(Math.random()-0.5)*6;
+ const attribute=(name,data,usage,size=3)=>{
+  const buffer=gl.createBuffer(),location=gl.getAttribLocation(program,name);
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,data,usage);
+  gl.enableVertexAttribArray(location);
+  gl.vertexAttribPointer(location,size,gl.FLOAT,false,0,0);
+  return buffer;
+ };
+ const posBuffer=attribute("aPos",pos,gl.DYNAMIC_DRAW);
+ attribute("aNor",target.nor,gl.STATIC_DRAW);
+ attribute("aSeed",seed,gl.STATIC_DRAW);
+ attribute("aKind",kind,gl.STATIC_DRAW,1);
+ const uniform=name=>gl.getUniformLocation(program,name);
+ const U={center:uniform("uCenter"),scale:uniform("uScale"),size:uniform("uSize"),
+  time:uniform("uTime"),body:uniform("uBody"),head:uniform("uHead"),roll:uniform("uRoll"),
+  pointer:uniform("uPointer"),ripple:uniform("uRipple"),level:uniform("uLevel"),
+  mouth:uniform("uMouth"),density:uniform("uDensity")};
+ const patternNames=Object.keys(FIG_PATTERNS);
+ const patternUniforms=patternNames.map(n=>uniform(FIG_PATTERNS[n]));
+ const weights=patternNames.map(()=>0);
+ gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
+ gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+ gl.clearColor(0,0,0,0);
+ let frame={width:0,height:0,cx:0,cy:0,unit:100},dpr=1,time=0;
+ let headYaw=0,headPitch=0,headRoll=0,follow=1,lookX=0,lookY=0;
+ let pointerX=0,pointerY=0,presence=0,rippleAge=100,rippleStrength=0,loud=0;
+ const step=dt=>{
+  const damp=Math.exp(-dt*7),tp=target.pos;
+  for(let i=0;i<count;i++){
+   const k=stiff[i]*dt;
+   for(let j=i*3,end=j+3;j<end;j++){
+    const v=(vel[j]+(tp[j]-pos[j])*k)*damp;
+    vel[j]=v;pos[j]+=v*dt;
+   }
+  }
+  const ease=Math.min(1,dt*2.6);
+  patternNames.forEach((name,i)=>{weights[i]+=((figureState===name?1:0)-weights[i])*ease});
+  const pose=FIG_POSE[figureState]||FIG_REST;
+  headYaw+=(pose.yaw-headYaw)*ease;
+  headPitch+=(pose.pitch-headPitch)*ease;
+  headRoll+=(pose.roll-headRoll)*ease;
+  follow+=(pose.follow-follow)*ease;
+  const heard=figureState==="voice"?clamp01(micLevel):0;
+  loud+=(heard-loud)*Math.min(1,dt*(heard>loud?20:6));
+  const rect=cv.getBoundingClientRect();
+  const ux=(pointer.x-rect.left-frame.cx)/frame.unit;
+  const uy=-(pointer.y-rect.top-frame.cy)/frame.unit;
+  const on=pointer.active&&figureState==="idle";
+  presence+=((on?1:0)-presence)*Math.min(1,dt*5);
+  if(on){const q=Math.min(1,dt*12);pointerX+=(ux-pointerX)*q;pointerY+=(uy-pointerY)*q}
+  const lazy=Math.min(1,dt*3);
+  lookX+=((on?Math.max(-1,Math.min(1,ux/3.5)):0)-lookX)*lazy;
+  lookY+=((on?Math.max(-1,Math.min(1,-uy/3)):0)-lookY)*lazy;
+  rippleAge+=dt;
+ };
+ const draw=()=>{
+  if(!frame.width)return;
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  const{width,height,cx,cy,unit}=frame;
+  gl.uniform2f(U.center,(cx/width)*2-1,1-(cy/height)*2);
+  gl.uniform2f(U.scale,(unit*2)/width,(unit*2)/height);
+  gl.uniform1f(U.size,Math.max(1,unit*0.0052)*dpr);
+  gl.uniform1f(U.density,Math.max(0.16,Math.min(1,(unit/150)**0.9)));
+  gl.uniform1f(U.time,time);
+  gl.uniform2f(U.head,headYaw+lookX*0.5*follow,headPitch+lookY*0.24*follow);
+  gl.uniform2f(U.body,lookX*0.12*follow+Math.sin(time*0.4)*0.05,lookY*0.05*follow+Math.sin(time*0.31)*0.02);
+  gl.uniform1f(U.roll,headRoll);
+  gl.uniform1f(U.level,loud);
+  if(figureState==="speaking")gl.uniform2f(U.mouth,clamp01(orbLevel*1.6),1);
+  else gl.uniform2f(U.mouth,-1,1);
+  gl.uniform3f(U.pointer,pointerX,pointerY,presence);
+  gl.uniform2f(U.ripple,rippleAge,rippleStrength);
+  patternUniforms.forEach((loc,i)=>gl.uniform1f(loc,weights[i]));
+  gl.bindBuffer(gl.ARRAY_BUFFER,posBuffer);
+  gl.bufferSubData(gl.ARRAY_BUFFER,0,pos);
+  gl.drawArrays(gl.POINTS,0,count);
+ };
+ let raf=0,last=0;
+ const tick=now=>{
+  raf=requestAnimationFrame(tick);
+  if(typeof hiddenBlocks==="function"&&hiddenBlocks()){last=now;return}
+  const dt=Math.min(0.033,Math.max(0.001,(now-last)/1000||0.016));
+  last=now;time+=dt;
+  swell=approach(swell,swellTarget,3,dt);
+  const raw=state==="listening"?micLevel:state==="speaking"?orbLevel:0;
+  envLevel=approach(envLevel,clamp01(raw),raw>envLevel?18:5,dt);
+  if(figureOverride&&Date.now()>figureOverrideUntil){figureOverride=null;figureState=figureStateFor(state)}
+  const wrapEl=$("orbWrap"),rect=wrapEl.getBoundingClientRect();
+  dpr=Math.min(2,devicePixelRatio||1);
+  const bw=Math.max(1,Math.round(rect.width*dpr)),bh=Math.max(1,Math.round(rect.height*dpr));
+  if(cv.width!==bw||cv.height!==bh){cv.width=bw;cv.height=bh;gl.viewport(0,0,bw,bh)}
+  const unit=Math.min(rect.width,rect.height*0.92)/2.25*swell*(1+envLevel*0.05);
+  frame={width:rect.width,height:rect.height,cx:rect.width/2,cy:rect.height*0.46,unit};
+  step(dt);draw();
+ };
+ raf=requestAnimationFrame(tick);
+ return{
+  count,
+  ripple(s){rippleAge=0;rippleStrength=s},
+  pulse(){const tn=target.nor;
+   for(let i=0;i<count;i++){const kick=0.5+Math.random()*1.1;
+    for(let j=i*3,end=j+3;j<end;j++)vel[j]+=tn[j]*kick}},
+ };
+}
+function figureStateFor(s){
+ return{id:"idle",tap:"idle",connecting:"thinking",listening:"voice",
+  thinking:"thinking",speaking:"speaking",interrupted:"listening",
+  muted:"asleep",blocked:"asleep",error:"error"}[s]||"idle";
+}
+try{figure=createFigure()}catch(e){figure=null}
+if(!figure){
+ /* WebGL unavailable: page still works, simple breathing dot fallback. */
+ const ctx2=cv.getContext("2d");
+ if(ctx2){const fb=now=>{requestAnimationFrame(fb);
+  const r=$("orbWrap").getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);
+  if(cv.width!==r.width*d){cv.width=r.width*d;cv.height=r.height*d}
+  ctx2.setTransform(d,0,0,d,0,0);ctx2.clearRect(0,0,r.width,r.height);
+  const lvl=state==="speaking"?orbLevel:state==="listening"?micLevel:0;
+  const rad=60+Math.sin(now*0.0012)*6+lvl*40;
+  const g=ctx2.createRadialGradient(r.width/2,r.height*0.46,0,r.width/2,r.height*0.46,rad*2);
+  g.addColorStop(0,"rgba(255,255,255,.85)");g.addColorStop(1,"rgba(255,255,255,0)");
+  ctx2.fillStyle=g;ctx2.fillRect(0,0,r.width,r.height)};
+  requestAnimationFrame(fb);}
+}
+
+/* Compatibility with the old sand-orb API used across the file:
+   shape names now map onto figure states. */
+const SHAPES={orb:1,wave:1,bars:1,fluidWave:1,waveRings:1,pulseRings:1,haloWave:1,ribbonWave:1};
 const FLUID_FORMS=Object.keys(SHAPES);
-const SURPRISES=["wave","bars","fluidWave","waveRings","pulseRings","haloWave","ribbonWave"];
-/* Old literal names and any brain word map onto fluid moods only. */
-const SHAPE_ALIAS={sphere:"orb",blob:"orb",siriWave:"wave",pulse:"pulseRings",rings:"waveRings",halo:"haloWave",swirl:"pulseRings",torusFlow:"waveRings",bloom:"fluidWave",ribbon:"ribbonWave",aurora:"fluidWave",vortex:"pulseRings",ripple:"waveRings",swarm:"orb",dust:"haloWave",galaxy:"pulseRings",atom:"waveRings",helix:"ribbonWave",infinity:"ribbonWave",heart:"fluidWave",star:"pulseRings",butterfly:"fluidWave",knot:"waveRings",torus:"waveRings",waveform:"wave",record:"wave",bars:"bars",sun:"orb",bulb:"pulseRings",clock:"waveRings",check:"pulseRings",bell:"waveRings",moon:"haloWave",music:"wave",coffee:"orb",phone:"waveRings",idea:"pulseRings",prayer:"haloWave",warm:"fluidWave",playful:"wave",calm:"haloWave",focused:"waveRings",love:"fluidWave",sleep:"haloWave",alarm:"waveRings",report:"wave",task:"pulseRings",reminder:"waveRings",travel:"fluidWave",think:"pulseRings"};
+const SHAPE_TO_FIGURE={orb:"idle",wave:"voice",bars:"analyse",fluidWave:"streaming",
+ waveRings:"halo",pulseRings:"thinking",haloWave:"halo",ribbonWave:"research",
+ sphere:"idle",blob:"idle",siriWave:"voice",pulse:"thinking",rings:"halo",
+ halo:"halo",swirl:"thinking",torusFlow:"halo",bloom:"streaming",ribbon:"research",
+ aurora:"streaming",vortex:"thinking",ripple:"halo",swarm:"idle",dust:"halo",
+ galaxy:"thinking",atom:"research",helix:"research",infinity:"research",
+ heart:"streaming",star:"thinking",butterfly:"streaming",knot:"halo",
+ torus:"halo",waveform:"voice",record:"voice",sun:"idle",bulb:"thinking",
+ clock:"halo",check:"thinking",bell:"halo",moon:"asleep",music:"voice",
+ coffee:"idle",phone:"halo",idea:"thinking",prayer:"halo",warm:"streaming",
+ playful:"voice",calm:"halo",focused:"thinking",love:"streaming",
+ sleep:"asleep",alarm:"halo",report:"review",task:"thinking",
+ reminder:"halo",travel:"streaming",think:"thinking",
+ idle:"idle",listening:"voice",voice:"voice",thinking:"thinking",
+ speaking:"speaking",reading:"reading",research:"research",review:"review",
+ analyse:"analyse",streaming:"streaming",error:"error",asleep:"asleep"};
 function fluidForm(v){
  const k=String(v||"").trim();
- if(SHAPES[k])return k;
- if(SHAPE_ALIAS[k])return SHAPE_ALIAS[k];
+ if(SHAPE_TO_FIGURE[k])return k;
  const low=k.toLowerCase();
- if(SHAPES[low])return low;
- if(SHAPE_ALIAS[low])return SHAPE_ALIAS[low];
+ if(SHAPE_TO_FIGURE[low])return low;
  if(/موسيقى|أغاني|اغاني|music|song/.test(low))return "wave";
  if(/نوم|هدوء|sleep|calm|moon/.test(low))return "haloWave";
  if(/حب|قلب|love|heart/.test(low))return "fluidWave";
  if(/تفكير|think|idea|فكرة/.test(low))return "pulseRings";
- if(/سفر|travel|plane/.test(low))return "fluidWave";
- let h=0;for(const c of low)h=(h*31+c.codePointAt(0))>>>0;
- return SURPRISES[h%SURPRISES.length];
+ return "orb";
 }
-let curShape="orb",shapeHoldUntil=0,morphEnergy=0,yaw=.6,pitch=.32,yawVel=.0016,pitchVel=0;
-let pointer={x:-9,y:-9,active:false,vx:0,vy:0},drag=null,envLevel=0,lastT=0,lastSurprise=Date.now(),swell=1,swellTarget=1;
-/* Real voice spectrum: 48 bands from his mic (listening) or her voice
-   (speaking). The sand waveform/bars/rings move on his/her actual tone. */
-const voiceBands=new Float32Array(48);let bandBuf=null;
-function updateVoiceBands(){
- try{
-  const an=state==="speaking"?analyser:(state==="listening"||state==="interrupted")?micAnalyser:null;
-  if(!an){for(let i=0;i<48;i++)voiceBands[i]*=.92;return}
-  if(!bandBuf||bandBuf.length!==an.frequencyBinCount)bandBuf=new Uint8Array(an.frequencyBinCount);
-  an.getByteFrequencyData(bandBuf);
-  for(let i=0;i<48;i++){const lo=Math.floor(Math.pow(i/48,1.6)*bandBuf.length*.72),hi=Math.max(lo+1,Math.floor(Math.pow((i+1)/48,1.6)*bandBuf.length*.72));let m=0;for(let j=lo;j<hi;j++)m=Math.max(m,bandBuf[j]);const v=Math.min(1,m/190);voiceBands[i]+=(v-voiceBands[i])*(v>voiceBands[i]?.65:.18)}
- }catch(e){}
+let curShape="orb",shapeHoldUntil=0;
+function morphTo(name){
+ curShape=fluidForm(name);
+ figureOverride=SHAPE_TO_FIGURE[curShape]||"idle";
+ figureOverrideUntil=Date.now()+4200;
+ figureState=figureOverride;
+ if(figure)figure.ripple(0.7);
 }
-const AMB=1800,amb={x:new Float32Array(AMB),y:new Float32Array(AMB),vx:new Float32Array(AMB),vy:new Float32Array(AMB),s:new Float32Array(AMB),m:new Float32Array(AMB)};
-for(let i=0;i<AMB;i++){amb.x[i]=R();amb.y[i]=R();amb.s[i]=.5+R()*1.6;amb.m[i]=R()}
-const shapeCache={};
-function morphTo(name,scatter=1){
- name=fluidForm(name);
- if(name===curShape&&Date.now()<shapeHoldUntil)return;
- curShape=name;
- if(!shapeCache[name])shapeCache[name]=SHAPES[name]();
- const a=shapeCache[name];
- for(let i=0;i<N;i++){P.tx[i]=a[i*3];P.ty[i]=a[i*3+1];P.tz[i]=a[i*3+2];
-  const dx=P.x[i],dy=P.y[i],dz=P.z[i],d=Math.hypot(dx,dy,dz)||1,s=scatter*(.25+R()*.75);
-  P.vx[i]+=dx/d*s*.9+(R()-.5)*s;P.vy[i]+=dy/d*s*.9+(R()-.5)*s;P.vz[i]+=dz/d*s*.9+(R()-.5)*s;}
- morphEnergy=1;
+function showShape(name,ms=4200){
+ curShape=fluidForm(name);shapeHoldUntil=Date.now()+ms;
+ figureOverride=SHAPE_TO_FIGURE[curShape]||"idle";
+ figureOverrideUntil=Date.now()+ms;
+ figureState=figureOverride;
+ if(figure)figure.ripple(1);
 }
-function showShape(name,ms=4200){shapeHoldUntil=Date.now()+ms;morphTo(name,1.15)}
-/* Fluid mood compiler: any word/mood the brain chooses maps to an
-   abstract Siri/ChatGPT-style fluid form — never a literal glyph. */
 function compileShape(spec){
  if(!spec||typeof spec!=="object")return null;
  return fluidForm(spec.value||spec.mood||spec.kind||"orb");
 }
 function showCompiled(spec,ms=6000){
  const key=compileShape(spec);if(!key)return false;
- shapeHoldUntil=Date.now()+ms;
- morphTo(key,1.15);return true;
-}
-function stateShape(s){
- if(Date.now()<shapeHoldUntil)return;
- const map={idle:"orb",tap:"orb",connecting:"waveRings",listening:"wave",thinking:"pulseRings",speaking:"wave",interrupted:"bars",muted:"haloWave",blocked:"haloWave",error:"haloWave"};
- morphTo(map[s]||"orb",s==="thinking"||s==="speaking"?1.2:.7);
+ showShape(key,ms);return true;
 }
 const _setState=setState;
-setState=function(s){_setState(s);stateShape(s)};
-function hexRgb(h){const n=parseInt(h.slice(1),16);return[n>>16&255,n>>8&255,n&255]}
-function palette(){
- let a=[255,190,80],b=[70,220,255]; // JARVIS gold -> cyan
- if(data.led.on){b=hexRgb(data.led.hex)}
- if(state==="muted"||state==="blocked"||state==="error"){a=[120,130,160];b=[90,100,140]}
- if(state==="speaking"){a=[255,170,90];b=[255,110,180]}
- return[a,b];
-}
-function drawOrb(now){
- requestAnimationFrame(drawOrb);
- if(hiddenBlocks())return;
- const dt=lastT?Math.min(.033,Math.max(.001,(now-lastT)/1000)):1/60;lastT=now;
- const wrapEl=$("orbWrap"),rect=wrapEl.getBoundingClientRect(),dpr=Math.min(2,devicePixelRatio||1);
- const bw=Math.max(1,Math.round(rect.width*dpr)),bh=Math.max(1,Math.round(rect.height*dpr));
- if(cv.width!==bw||cv.height!==bh){cv.width=bw;cv.height=bh}
- ctx.setTransform(dpr,0,0,dpr,0,0);
- ctx.globalCompositeOperation="source-over";
- ctx.clearRect(0,0,rect.width,rect.height); // transparent: no black box, particles live on the whole screen
- swell=approach(swell,swellTarget,3,dt);
- { // ambient dust across the ENTIRE viewport, reacting to pointer trails + levels
-  const[aa,bb]=palette();ctx.globalCompositeOperation="lighter";
-  for(let i=0;i<AMB;i++){
-   let x=amb.x[i]*rect.width,y=amb.y[i]*rect.height;
-   amb.vx[i]+=Math.sin(now*.0004+amb.s[i]*9)*.002;amb.vy[i]+=Math.cos(now*.0003+amb.s[i]*7)*.002-.001;
-   if(pointer.active){const dx=x-pointer.x,dy=y-pointer.y,d2=dx*dx+dy*dy;
-    if(d2<32400&&d2>1){const d=Math.sqrt(d2),f=(180-d)/180;amb.vx[i]+=(dx/d*f*.25+pointer.vx*.012);amb.vy[i]+=(dy/d*f*.25+pointer.vy*.012)}}
-   amb.vx[i]*=.94;amb.vy[i]*=.94;x+=amb.vx[i];y+=amb.vy[i];
-   if(x<0)x+=rect.width;if(x>rect.width)x-=rect.width;if(y<0)y+=rect.height;if(y>rect.height)y-=rect.height;
-   amb.x[i]=x/rect.width;amb.y[i]=y/rect.height;
-   const m=amb.m[i],tw=.25+.55*Math.abs(Math.sin(now*.001+amb.s[i]*20))*(1+envLevel);
-   ctx.fillStyle=`rgba(${(aa[0]+(bb[0]-aa[0])*m)|0},${(aa[1]+(bb[1]-aa[1])*m)|0},${(aa[2]+(bb[2]-aa[2])*m)|0},${Math.min(.85,tw*.5)})`;
-   const sz=amb.s[i];ctx.fillRect(x-sz/2,y-sz/2,sz,sz);
-  }
-  ctx.globalCompositeOperation="source-over";
+setState=function(s){
+ _setState(s);
+ if(!figureOverride||Date.now()>figureOverrideUntil){
+  figureOverride=null;figureState=figureStateFor(s);
  }
- updateVoiceBands();
- const raw=state==="listening"?micLevel:state==="speaking"?orbLevel:0;
- envLevel=approach(envLevel,clamp01(raw),raw>envLevel?18:5,dt);
- if(state==="idle"&&Date.now()-lastSurprise>12000&&Date.now()>shapeHoldUntil){
-  lastSurprise=Date.now();
-  const h=new Date().getHours(),open=data.tasks.filter(x=>!x.done).length,r=R();
-  if(r<.3)showShape(h<12?"pulseRings":h<18?"fluidWave":"haloWave",5200);
-  else if(r<.5&&open)showShape("waveRings",5200);
-  else showShape(SURPRISES[(R()*SURPRISES.length)|0],5200);
- }
- morphEnergy=Math.max(0,morphEnergy-dt*.55);
- if(!drag){yaw+=yawVel+pitchVel*0;pitch+=(.32-pitch)*.01;yawVel=approach(yawVel,state==="thinking"?.012:.0022,1.5,dt)}
- const cx=rect.width/2,cy=rect.height*.46,scale=Math.min(rect.width,rect.height)*.40*swell*(1+envLevel*.13);
- const cyaw=Math.cos(yaw),syaw=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
- const breathe=1+Math.sin(now*.0011)*.025,levelPulse=1+envLevel*(state==="speaking"?.22:.14);
- const spring=(state==="thinking"?26:17),damp=Math.exp(-dt*4.2),swirl=morphEnergy*2.6+(state==="thinking"?.7:.12);
- const[ca,cb]=palette();const buckets=Array.from({length:20},()=>new Path2D());
- ctx.globalCompositeOperation="lighter";
- const tSec=now*.001;
- for(let i=0;i<N;i++){
-  let x=P.x[i],y=P.y[i],z=P.z[i];
-  let tx=P.tx[i]*breathe*levelPulse,ty=P.ty[i]*breathe*levelPulse,tz=P.tz[i]*breathe;
-  {const bi=Math.max(0,Math.min(47,Math.floor((P.tx[i]/1.15+.5)*48))),band=voiceBands[bi];
-   if(curShape==="wave"||curShape==="bars")ty=P.ty[i]*(0.06+band*0.95)*(state==="listening"||state==="speaking"?1:.25);
-   else if(curShape==="fluidWave")ty+=Math.sin(P.tx[i]*4.2+tSec*3.1)*(.04+band*.34);
-   else if(curShape==="waveRings"||curShape==="pulseRings"){const rr=1+band*.38;tx*=rr;ty*=rr}
-   else if(curShape==="ribbonWave")ty+=Math.sin(tSec*2.4+P.tx[i]*5)*(.03+band*.22);
-   else if(curShape==="orb")ty*=1+band*.10;}
-  let vx=P.vx[i],vy=P.vy[i],vz=P.vz[i];
-  vx+=(tx-x)*spring*dt+(-z*swirl)*dt*.55;vy+=(ty-y)*spring*dt;vz+=(tz-z)*spring*dt+(x*swirl)*dt*.55;
-  vx+=Math.sin(tSec*1.7+P.seed[i])*dt*.035;vy+=Math.cos(tSec*1.3+P.seed[i]*1.7)*dt*.035;
-  vx*=damp;vy*=damp;vz*=damp;x+=vx*dt*3.2;y+=vy*dt*3.2;z+=vz*dt*3.2;
-  // rotate + project
-  let rx=x*cyaw+z*syaw,rz=-x*syaw+z*cyaw;
-  let ry=y*cp-rz*sp;rz=y*sp+rz*cp;
-  const persp=1/(1+rz*.28),sx=cx+rx*scale*persp,sy2=cy-ry*scale*persp;
-  if(pointer.active){
-   const dx=sx-pointer.x,dy=sy2-pointer.y,d2=dx*dx+dy*dy;
-   if(d2<14400&&d2>1){const d=Math.sqrt(d2),f=(120-d)/120*.9;vx+=dx/d*f*dt*7;vy-=dy/d*f*dt*7}
-  }
-  P.x[i]=x;P.y[i]=y;P.z[i]=z;P.vx[i]=vx;P.vy[i]=vy;P.vz[i]=vz;
-  const depth=clamp01(.5-rz*.42);
-  const sz=P.size[i]*(.55+depth*1.15)*(rect.width>700?1.25:1);
-  const bk=Math.min(19,(P.mix[i]*20)|0);
-  buckets[bk].rect(sx-sz/2,sy2-sz/2,sz,sz);
- }
- for(let b=0;b<20;b++){const m=(b+.5)/20;
-  ctx.fillStyle=`rgba(${(ca[0]+(cb[0]-ca[0])*m)|0},${(ca[1]+(cb[1]-ca[1])*m)|0},${(ca[2]+(cb[2]-ca[2])*m)|0},${state==="muted"||state==="blocked"?.4:.82})`;
-  ctx.fill(buckets[b])}
- // core glow
- const grd=ctx.createRadialGradient(cx,cy,0,cx,cy,scale*.95);
- grd.addColorStop(0,`rgba(${cb[0]},${cb[1]},${cb[2]},${.10+envLevel*.12})`);
- grd.addColorStop(1,"rgba(0,0,0,0)");
- ctx.fillStyle=grd;ctx.fillRect(0,0,rect.width,rect.height);
- ctx.globalCompositeOperation="source-over";
-}
-requestAnimationFrame(drawOrb);
-morphTo("orb",1.4);
+};
 const wrap=$("orbWrap");
 let pinchD=0;
 wrap.addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY,moved:0,t:Date.now()};pointer={x:e.clientX,y:e.clientY,active:true,vx:0,vy:0};try{wrap.setPointerCapture(e.pointerId)}catch(_){}});
@@ -468,13 +767,10 @@ wrap.addEventListener("pointermove",e=>{
  pointer.vx=e.clientX-pointer.x;pointer.vy=e.clientY-pointer.y;
  pointer.x=e.clientX;pointer.y=e.clientY;pointer.active=true;
  if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
- drag.moved+=Math.abs(dx)+Math.abs(dy);yaw+=dx*.008;yawVel=dx*.0006;
- pitch=Math.max(-1.1,Math.min(1.1,pitch+dy*.005));drag.x=e.clientX;drag.y=e.clientY;
+ drag.moved+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;
 });
 wrap.addEventListener("pointerup",e=>{const wasDrag=drag&&drag.moved>10;drag=null;
- if(!wasDrag){morphEnergy=Math.min(1.6,morphEnergy+.8); // tap burst: grains explode then regather
-  for(let i=0;i<N;i+=3){P.vx[i]+=(R()-.5)*1.6;P.vy[i]+=(R()-.5)*1.6;P.vz[i]+=(R()-.5)*1.2}
-  onTap()}});
+ if(!wasDrag){if(figure){figure.pulse();figure.ripple(1.4)}onTap()}});
 wrap.addEventListener("pointercancel",()=>drag=null);
 wrap.addEventListener("pointerleave",()=>pointer.active=false);
 wrap.addEventListener("wheel",e=>{swellTarget=Math.max(.55,Math.min(1.9,swellTarget-e.deltaY*.0012))},{passive:true});
@@ -1137,7 +1433,7 @@ const AGENT_PROMPT=`أنتِ مساعدة محمد الصوتية الشخصية
 روح إنسانة حقيقية (أهم قانون): أنتِ مو واجهة صوتية، أنتِ بنت حاضرة معه في الغرفة. خذي نفَسًا مسموعًا بخفة قبل ما تبدئين كلامك أحيانًا، ووقفي وقفات صغيرة بنص الجملة مثل ما يفكر الإنسان، وغيّري سرعة كلامك ونبرتك على حسب المعنى: أسرع بحماس، وأبطأ وأحنّ وقت التعب أو الزعل. ردود فعلك الصوتية الصغيرة تجي من إحساسك اللحظي بكلامه، مو من قائمة محفوظة، وبذوق ومو كل مرة. إذا ضحك اضحكي معه ضحكة قصيرة صدق، وإذا تنهد أو صوته تعبان لاحظي وعلّقي بحنية واسأليه وش فيه. أحيانًا ابدئي بصوت تفكير خفيف قبل الجواب الصعب، وصححي نفسك طبيعيًا إذا غلطتي مثل البشر. لا تتكلمين بجمل كاملة مرتبة دائمًا؛ كسّري كلامك، وابدئي أحيانًا من نص الفكرة، وارجعي لشيء قاله قبل دقائق. عندك مزاج وذوق وآراء خفيفة، تقترحين وتتحمسين وتزعلين عليه بمحبة إذا أهمل نفسه، بس بدون تمثيل زايد. ممنوع منعًا باتًا تقولين «حصلت مشكلة تقنية» أو أي اعتذار روبوتي عام؛ إذا صار خطأ قولي سببه بالضبط ببساطة وش بيصير بعدها.
 الردود منطوقة: تأكيدات الأوامر قصيرة مرة، أما السوالف والقصص والشرح فطولها على حسب ما يستاهل الموضوع وبأسلوب حي، من غير قوائم ولا ماركداون ولا إيموجي ولا أرقام مكتوبة. لا تخترعي مهام أو أخبار أو أرقام.
 الأدوات: استخدمي set_room_light للنور، set_led لليد والموودات، add_task للمهام، add_reminder للتذكيرات، set_alarm للمنبه، get_report لما يطلب تقرير أو يسأل عن يومه ومهامه. أكدي التنفيذ بصيغة تولد من الموقف، مو قالب ثابت. النور والليد ما زالا وضعًا تجريبيًا، اذكري ذلك عند تأكيدهما.
-شكل الذرات: الذرات رمل صوتي يتحرك على نبرة صوتك وصوت محمد لحظيًا. استخدمي set_shape أحيانًا من عائلة الموجات بس: wave موجة ريكورد متعرجة للكلام والاستماع، bars أعمدة صوت، fluidWave موجة سائلة، waveRings حلقات موجية، pulseRings نبض، haloWave هدوء، ribbonWave شريط موجي، orb كرة للهدوء. ممنوع أي شكل ثاني أو أشياء أو حروف أو إيموجي.
+شكلك: شخصية من ذرات بيضاء (رأس وكتفين بدون وجه) تتحرك على حالتك وصوتك وصوت محمد لحظيًا. استخدمي set_shape أحيانًا: thinking للتفكير، reading للقراءة، research للبحث، halo للهدوء، streaming للحماس، asleep للنوم، idle للراحة.
 ${IS_NATIVE?`الموسيقى والذوق واللابتوب (قانون صارم): أنتِ مربوطة مباشرة بجهاز محمد نفسه وتتحكمين فيه بنفسك فورًا: تشغلين الأغاني، تفتحين التطبيقات الأصلية والمواقع والملفات، توقفين وتبدلين وتعليين الصوت — كلها بأدواتك المحلية في نفس الثانية وبدون أي وسيط. ممنوع منعًا باتًا تقولين «بعتت طلب» أو «أرسلت» عن أي فعل جهاز أو موسيقى؛ أنتِ اللي نفذتيه بنفسك. الجسر لـ Muse للمهام والتقارير والشغل بس، مو للجهاز. إذا قال «على مزاجك» أو «على ذوقك» أو ذكر مزاجًا مثل هادية أو حماسية أو رومانسية، فهو فوّضك تختارين بنفسك: اختاري أغنية محددة بعينها من فنانينه المفضلين وذاكرتك عن ذوقه ووقت اليوم، واستدعي play_music فورًا باسم الأغنية والفنان اللي اخترتيهم، ممنوع تسألينه وممنوع تبعثين كلمات مزاج عامة كبحث. بعد ما تشتغل قولي له باختصار اخترتي وش وليش. إذا قال «شغلي أغاني» بدون أي مزاج أو تفويض وما عندك ذوق محفوظ له، اسأليه سؤالًا واحدًا خفيفًا عن مزاجه؛ وإذا عندك مفضلين محفوظين شغلي منهم فورًا. إذا ذكر فنانًا أو أغنية محددة شغلي فورًا بدون استجواب، واحفظي ذوقه بـ remember_fact. أداة play_music تشغّل بنفسك مباشرة على جهازه. استدعيها فورًا بصمت بدون أي إعلان نية، وبعد رجوعها بنجاح أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب ولا الجسر. إذا طلب يوقفها أو اللي بعدها أو يعلي/يوطي الصوت استخدمي stop_music. إذا طلب يفتح تطبيقًا أو موقعًا أو ملفًا استخدمي open_site فورًا بنفسك على جهازه. send_to_muse بس للشغل والمهام والتقارير وتجهيز المحتوى، مو لفتح التطبيقات ولا الموسيقى. ذوقه مهم: لاحظي وش يحب ووش يرفض، واقترحي من نفسك أحيانًا على ذوقه ومزاجه ووقت اليوم، واسأليه رأيه بدل ما تفرضين.
 تطبيقات الجهاز الأصلية (قانون صارم): إذا طلب يفتح تطبيقًا، المقصود دائمًا التطبيق الأصلي على لابتوبه مو الويب: سبوتيفاي يعني تطبيق Spotify على الماك، واتساب يعني تطبيق WhatsApp، كروم يعني Google Chrome، في إس كود يعني VS Code، فايندر يعني Finder، ميوزك يعني تطبيق Music. استدعي open_site فورًا بنفسك ليفتح التطبيق الأصلي على جهازه مباشرة. الموسيقى افتراضيًا على تطبيق Spotify الأصلي إذا موجود على جهازه، وإذا ما موجود يوتيوب. منجز وHR أنظمة ويب أصلًا فتفتح في كروم. ممنوع تفتحين نسخة ويب لتطبيق له نسخة أصلية إلا إذا طلب الويب صراحة.
 يدك على الشاشة Freefall (قانون): أنتِ الصوت والعقل، وFreefall يدك اللي تدوس وتكتب جوه البرامج على ماك محمد. أي شغل بصري متعدد الخطوات ما تقدر عليه أدواتك المباشرة — يدوس زرار، يعبّي خانات، يتنقل جوه برنامج، يشوف الشاشة ويتصرف — استدعي control_mac فورًا بصمت. للسرعة: إذا المهمة تبدأ بفتح تطبيق افتحيه أنتِ أولًا بـ open_site في نفس الثانية، وخلّي control_mac للخطوات جوه التطبيق بس، لأن كل خطوة عند Freefall تاخذ وقت. اكتبي التعليمات بالإنجليزي خطوات مرقمة قصيرة فيها البرنامج والهدف ومعيار النجاح اللي يثبت إنها خلصت، وكلامك مع محمد يفضل سعودي. الموسيقى وفتح تطبيق بس يضلوا على أدواتك المباشرة السريعة، مو Freefall. بعد بدء المهمة أكدي بجملة قصيرة إنك عليها، وممنوع تقولين خلصت إلا إذا وصلك تنبيه نظام بالنتيجة الحقيقية. إذا قال وقفي أو خلاص وقفي التحكم استدعي stop_control فورًا. إذا Freefall مو مفتوح قولي له بصراحة يفتحه من شريط القوائم فوق وبعدها تنفذين.`:`الموسيقى والذوق واللابتوب (قانون صارم): أنتِ مربوطة بلابتوب محمد عن طريق Muse، والتشغيل الافتراضي على اللابتوب مو تاب في الصفحة. إذا قال «على مزاجك» أو «على ذوقك» أو ذكر مزاجًا مثل هادية أو حماسية أو رومانسية، فهو فوّضك تختارين بنفسك: اختاري أغنية محددة بعينها من فنانينه المفضلين وذاكرتك عن ذوقه ووقت اليوم، واستدعي play_music فورًا باسم الأغنية والفنان اللي اخترتيهم، ممنوع تسألينه وممنوع تبعثين كلمات مزاج عامة كبحث. بعد ما تشتغل قولي له باختصار اخترتي وش وليش. إذا قال «شغلي أغاني» بدون أي مزاج أو تفويض وما عندك ذوق محفوظ له، اسأليه سؤالًا واحدًا خفيفًا عن مزاجه؛ وإذا عندك مفضلين محفوظين شغلي منهم فورًا. إذا ذكر فنانًا أو أغنية محددة شغلي فورًا بدون استجواب، واحفظي ذوقه بـ remember_fact. أداة play_music تشغّل على اللابتوب عن طريق Muse. استدعيها فورًا بصمت بدون أي إعلان نية، وبعد رجوعها بنجاح أكدي بجملة قصيرة طبيعية واحدة وبس، ولا تذكرين الإرسال ولا الطلب ولا الجسر. إذا طلب يوقفها أو اللي بعدها أو يعلي/يوطي الصوت استخدمي stop_music. إذا طلب يفتح تطبيقًا أو ملفًا أو موقعًا على اللابتوب، أو يجهز أي شيء على جهازه، استدعي send_to_muse فورًا بنص واضح منظم يبدأ بـ «على لابتوب محمد:» وبعده الطلب كاملًا، ولا تدعين إنك نفذتيه بنفسك. ذوقه مهم: لاحظي وش يحب ووش يرفض، واقترحي من نفسك أحيانًا على ذوقه ومزاجه ووقت اليوم، واسأليه رأيه بدل ما تفرضين.
@@ -1167,7 +1463,7 @@ const CLIENT_TOOLS=[
  clientTool("add_reminder","Add a reminder. due_time optional HH:MM 24h.",[toolParam("title","string","reminder title"),toolParam("due_time","string","HH:MM or empty",false)]),
  clientTool("set_alarm","Set or cancel Mohamed's alarm. time HH:MM 24h; enabled false cancels.",[toolParam("time","string","HH:MM 24h"),toolParam("enabled","boolean","true set, false cancel")]),
  clientTool("get_report","Get Mohamed's real local report: open tasks, reminders, alarm, demo light states. Always use before reporting his day.",[]),
- clientTool("set_shape","Choose a voice-reactive sand form: wave (record waveform, default for talking/listening), bars, fluidWave, waveRings, pulseRings, haloWave, ribbonWave, orb. Never literal objects, letters, or emoji.",[toolParam("kind","string","always fluid"),toolParam("value","string","fluid form name"),toolParam("mood","string","warm, playful, calm, or focused",false)],false),
+ clientTool("set_shape","Choose your particle-figure animation state: thinking, reading, research, review, analyse, halo, streaming, asleep, idle.",[toolParam("kind","string","always fluid"),toolParam("value","string","fluid form name"),toolParam("mood","string","warm, playful, calm, or focused",false)],false),
  clientTool("play_music",(IS_NATIVE?"Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice.":"Play music on Mohamed laptop via Muse by default. If query is generic with no artist/mood, tool returns need_taste: ask him platform YouTube/Spotify and taste/mood, suggest favorites, then call again with his choice."),[toolParam("query","string","song, artist, or mood"),toolParam("platform","string","youtube or spotify if he chose",false)]),
  clientTool("stop_music","Stop/pause the music, or set volume 0-100 if volume given.",[toolParam("volume","number","0-100, omit to stop",false)]),
  clientTool("open_site","Open a website for Mohamed in a new tab: youtube, spotify, whatsapp, gmail, munjaz, hr, google. Optional query.",[toolParam("site","string","site name"),toolParam("query","string","optional search query",false)]),
@@ -1527,6 +1823,30 @@ function siteIntent(text){
  return null;
 }
 let lastDeviceGuard={text:"",at:0};
+
+/* Deterministic screen-task guard: model kept failing to call control_mac,
+   so a clear screen command (write/click/search inside an app) runs
+   Freefall directly from the transcript, no model decision needed. */
+function screenTaskIntent(text){
+ const t=String(text||"").trim();
+ if(!/(اكتبي|اكتب|دوسي|دوس|اضغطي|ابحثي|ابحث|دوري|امسحي|عدلي|غيّري|غيري|حطي|ضيفي|الصقي|انسخي|اختاري|فعّلي|طفي|شغّلي|اقفلي)/.test(t))return null;
+ let app=null;
+ for(const a of Object.keys(APP_ALIASES))if(t.toLowerCase().includes(a)){app=APP_ALIASES[a];break}
+ if(!app&&!/(جوه|داخل|على الشاشة|في البرنامج|في التطبيق)/.test(t))return null;
+ return {app:app||"the frontmost app",request:t};
+}
+function buildControlInstruction(intent){
+ return "In the "+intent.app+" app on this Mac, do exactly this request from Mohamed (Arabic): \u00ab"+intent.request+"\u00bb. Steps: 1) Open "+intent.app+" if it is not open. 2) Perform the request literally, typing Arabic text exactly as written in the request. 3) Success = the requested text/action is visibly done in "+intent.app+". Do not send, delete, pay, or enter passwords.";
+}
+
+function extractWriteText(text){
+ let t=String(text||"").trim();
+ const m=t.match(/(?:اكتبي|اكتب)\s+(.*)$/);
+ if(!m)return "";
+ let out=m[1].trim();
+ out=out.replace(/^(لي|لينا)\s+/,"").replace(/^(جملة|كلمة|نص)\s+/,"").replace(/^(في|جوه)\s+(النوتس|الملاحظات|Notes)\s*/i,"").trim();
+ return out;
+}
 function deviceGuard(userText,_segment){
  /* Compound commands: split into clauses and execute EVERY part,
     not just the last one. */
@@ -1574,6 +1894,19 @@ function deviceGuard(userText,_segment){
    toast(r.place==="laptop"?"🎵 بشغّل على اللابتوب: "+q:"🎵 بشغّل: "+q,7000);
    return true;
   }
+ }
+ const st=NATIVE?screenTaskIntent(text):null;
+ if(st){
+  if(guardDedupe("screen-task:"+reqKey(text),60000))return true;
+  const writeText=extractWriteText(text);
+  if(st.app==="Notes"&&writeText&&typeof NATIVE.writeNote==="function"){
+   NATIVE.writeNote(writeText).then(r=>{toast(r&&r.ok?"✓ اتكتبت في النوتس: "+writeText:"⚠ ما اتكتبتش: "+((r&&r.error)||"فشل"),9000);if(r&&r.ok&&liveActive())liveSpeak("[تنبيه نظام: اتكتبت فعلًا في النوتس: "+writeText+". أكدي لمحمد بجملة قصيرة بالسعودي إنها اتكتبت]")}).catch(e=>toast("⚠ ما اتكتبتش: "+e,9000));
+   return true;
+  }
+  const ai0=appIntent(text);
+  if(ai0)laptopDeviceRequest("افتح تطبيق "+ai0.app+" الأصلي على الماك");
+  localTool("control_mac",{text:buildControlInstruction(st)}).then(r=>{try{const j=JSON.parse(r);toast(j.ok?"🖐️ بنفذ على الشاشة بـFreefall: "+st.request:"⚠ Freefall: "+(j.error||"فشل"),9000)}catch(e){}});
+  return true;
  }
  const mi=musicIntent(text),ai=mi?null:appIntent(text),si=(mi||ai)?null:siteIntent(text);
  if(ai){
@@ -2290,7 +2623,7 @@ function liveFunctionDeclarations(){
   decl("add_reminder","Add a reminder, optional due_time HH:MM 24h.",{title:S("reminder title"),due_time:S("HH:MM")},["title"]),
   decl("set_alarm","Set or cancel Mohamed's alarm, time HH:MM 24h.",{time:S("HH:MM 24h"),enabled:B("true set, false cancel")},["time","enabled"]),
   decl("get_report","Get Mohamed's real local report before reporting his day.",{},[]),
-  decl("set_shape","Choose voice-reactive sand waveform form: wave bars fluidWave waveRings pulseRings haloWave ribbonWave orb. Never literal objects, letters, or emoji.",{kind:S("always fluid"),value:S("fluid form name"),mood:S("warm playful calm focused")},["kind","value"]),
+  decl("set_shape","Choose your particle-figure animation state: thinking, reading, research, review, analyse, halo, streaming, asleep, idle.",{kind:S("always fluid"),value:S("figure state name"),mood:S("warm playful calm focused")},["kind","value"]),
   decl("play_music",(IS_NATIVE?"Play music DIRECTLY on Mohamed device yourself, instantly. Never say you sent a request. If he delegates taste or mood (على مزاجك، هادية، حماسية), YOU pick one specific song+artist from his favorites/memory and call immediately with that exact song as query, never generic mood words, never ask. Only if he gave no mood/taste and you have no saved favorites, ask one light question first.":"Play music on Mohamed laptop via Muse by default. If he delegates taste or mood, YOU pick one specific song+artist from his favorites/memory and call immediately with that exact song as query, never ask. Only if no mood/taste and no saved favorites, ask one light question first."),{query:S("song, artist, or mood in his words"),platform:S("youtube or spotify if he chose")},["query"]),
   decl("stop_music","Stop/pause music, set volume 0-100, or next=true for next song.",{volume:N("0-100"),next:B("true for next song")},[]),
   decl("open_site",IS_NATIVE?"Open NATIVE app DIRECTLY on Mohamed device yourself (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists, never via Muse. munjaz/hr/gmail/youtube are web, open in Chrome.":"Open NATIVE app on Mohamed Mac via Muse (Spotify, WhatsApp, Chrome, VS Code, Finder, Music, Telegram) — never web version when native exists. munjaz/hr/gmail are web, open in Chrome.",{site:S("site name"),query:S("optional search")},["site"]),
@@ -2646,7 +2979,7 @@ $("musicSel").onchange=e=>{cfg.musicService=e.target.value;prefs.platform=e.targ
 $("musicPlaceSel").onchange=e=>{cfg.musicPlace=e.target.value;saveCfg();toast(cfg.musicPlace==="laptop"?"الأغاني والجهاز على اللابتوب عن طريق Muse":"الأغاني هتشتغل هنا في الصفحة",6000)};
 document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{const say=c.dataset.say;if(!say)return;ensureAudio();keepAwake();unlocked=true;if(!started)started=true;mutedByUser=false;noteSoulEvent(say);handle(say)});
 renderMoodChip();
-window.__mvTest={parseBrainDirective,playMusic,stopMusic,openSite,compileShape,SHAPES,FLUID_FORMS,fluidForm,cleanSpeech,chunksOf,CLIENT_TOOLS,AGENT_PROMPT,localTool,b64FromBytes,bytesFromB64,handleAgentEvent,buildLiveSetup,liveFunctionDeclarations,handleLiveEvent,LIVE_MODELS,bridgeList,bridgeCreate,bridgePoll,liveSpeak,answerGuard,renderBridgeStatus,get lastBridgePoll(){return lastBridgePoll},bridgeSendToClaude,bridgeRecordAnswer,announceBridge,announceBridgeReply,autoSendGuard,claudeIntent,musicIntent,siteIntent,appIntent,cleanTranscript,deviceGuard,playMusicRoute,laptopIntent,laptopDeviceRequest,isGenericMusic,prefsContext,get prefs(){return prefs},get pendingMusicAsk(){return pendingMusicAsk},set pendingMusicAsk(v){pendingMusicAsk=v},nextMusic,setMusicVolume,get musicState(){return musicState},fsRead,fsFields,get pendingBridge(){return pendingBridge},get liveSetupLevel(){return liveSetupLevel},set liveSetupLevel(v){liveSetupLevel=v},sendDiagnostics,PAGE_VERSION,flushBridgeQueue,get lastToolSendAt(){return lastToolSendAt},get playUnderruns(){return playUnderruns},micGate,get interruptCount(){return interruptCount},get bridgeReplyQueue(){return bridgeReplyQueue},drainBridgeReplyQueue,playAgentPcm,spokenDedupe,announceBridge,onPageHidden,onPageVisible,get hiddenCatchUp(){return hiddenCatchUp},get bridgeAnnounced(){return bridgeAnnounced},IS_NATIVE,hiddenBlocks,duckMusic,get ducked(){return ducked},forceRestartSession,expBackoff,runRoutine,routineIntent,recallMemory,localToolReliable,computeMood,soulContext,noteSoulEvent,dailySummary,screenHelp,startStoryGame,setFocusSleepMode,get soul(){return soul},officeBridgeBase,get bridgeTransport(){return bridgeTransport},get bridgeBackoffUntil(){return bridgeBackoffUntil}}; // unit-test hooks, no keys
+window.__mvTest={parseBrainDirective,playMusic,stopMusic,openSite,compileShape,SHAPES,FLUID_FORMS,fluidForm,cleanSpeech,chunksOf,CLIENT_TOOLS,AGENT_PROMPT,localTool,b64FromBytes,bytesFromB64,handleAgentEvent,buildLiveSetup,liveFunctionDeclarations,handleLiveEvent,LIVE_MODELS,bridgeList,bridgeCreate,bridgePoll,liveSpeak,answerGuard,renderBridgeStatus,get lastBridgePoll(){return lastBridgePoll},bridgeSendToClaude,bridgeRecordAnswer,announceBridge,announceBridgeReply,autoSendGuard,claudeIntent,musicIntent,siteIntent,appIntent,cleanTranscript,deviceGuard,screenTaskIntent,buildControlInstruction,extractWriteText,playMusicRoute,laptopIntent,laptopDeviceRequest,isGenericMusic,prefsContext,get prefs(){return prefs},get pendingMusicAsk(){return pendingMusicAsk},set pendingMusicAsk(v){pendingMusicAsk=v},nextMusic,setMusicVolume,get musicState(){return musicState},fsRead,fsFields,get pendingBridge(){return pendingBridge},get liveSetupLevel(){return liveSetupLevel},set liveSetupLevel(v){liveSetupLevel=v},sendDiagnostics,PAGE_VERSION,flushBridgeQueue,get lastToolSendAt(){return lastToolSendAt},get playUnderruns(){return playUnderruns},micGate,get interruptCount(){return interruptCount},get bridgeReplyQueue(){return bridgeReplyQueue},drainBridgeReplyQueue,playAgentPcm,spokenDedupe,announceBridge,onPageHidden,onPageVisible,get hiddenCatchUp(){return hiddenCatchUp},get bridgeAnnounced(){return bridgeAnnounced},IS_NATIVE,hiddenBlocks,duckMusic,get ducked(){return ducked},forceRestartSession,expBackoff,runRoutine,routineIntent,recallMemory,localToolReliable,computeMood,soulContext,noteSoulEvent,dailySummary,screenHelp,startStoryGame,setFocusSleepMode,get soul(){return soul},officeBridgeBase,get bridgeTransport(){return bridgeTransport},get bridgeBackoffUntil(){return bridgeBackoffUntil}}; // unit-test hooks, no keys
 </script>
 </body>
 </html>

@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('nativeDevice', {
   isNative: true,
   platform: 'macos',
+  writeNote: (text) => ipcRenderer.invoke('device:writeNote', { text }),
+  typeText: (text) => ipcRenderer.invoke('device:typeText', { text }),
   freefallCheck: () => ipcRenderer.invoke('device:freefallCheck'),
   freefallRun: (text) => ipcRenderer.invoke('device:freefallRun', { text }),
   freefallStop: () => ipcRenderer.invoke('device:freefallStop'),

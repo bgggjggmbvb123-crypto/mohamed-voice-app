@@ -249,9 +249,48 @@ function toast(msg,ms=9000){const t=$("toast");t.textContent=msg;t.classList.add
 /* Auto-update notices from the Mac app (electron-updater). */
 try{if(NATIVE&&typeof NATIVE.onUpdate==="function")NATIVE.onUpdate(u=>{
  if(!u)return;
- if(u.status==="available")toast("في تحديث جديد بيتنزل دلوقتي",12000);
- else if(u.status==="downloaded"){toast("التحديث جاهز ✓",60000);showInstallUpdateBtn()}
+ if(u.status==="available")showUpdatePanel({state:"downloading",version:u.version,percent:null});
+ else if(u.status==="downloading")showUpdatePanel({state:"downloading",version:u.version,percent:u.percent,received:u.received,total:u.total});
+ else if(u.status==="downloaded")showUpdatePanel({state:"ready",version:u.version,percent:100});
+ else if(u.status==="error")showUpdatePanel({state:"error",version:u.version,message:u.message});
 });}catch(e){}
+function fmtMB(n){return n?(n/1048576).toFixed(1)+" MB":""}
+function showUpdatePanel(u){
+ let p=document.getElementById("updatePanel");
+ if(!p){
+  p=document.createElement("div");p.id="updatePanel";p.dir="rtl";
+  p.style.cssText="position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:10000;width:min(420px,92vw);padding:28px;border-radius:24px;border:1px solid rgba(255,215,150,.45);background:rgba(14,12,8,.96);color:#f5ead2;font-family:inherit;box-shadow:0 24px 80px rgba(0,0,0,.65);text-align:center";
+  p.innerHTML='<div style="font-size:22px;font-weight:800;margin-bottom:6px">تحديث المساعد</div>'
+   +'<div id="upVer" style="opacity:.75;margin-bottom:18px"></div>'
+   +'<div style="height:12px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin-bottom:10px"><div id="upBar" style="height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#b69a70,#ffd796);transition:width .4s"></div></div>'
+   +'<div id="upPct" style="font-size:15px;margin-bottom:20px"></div>'
+   +'<div style="display:flex;gap:10px;justify-content:center">'
+   +'<button id="upInstall" style="padding:13px 30px;border-radius:999px;border:0;background:#ffd796;color:#1a1408;font-size:16px;font-weight:800;cursor:pointer">ثبّت التحديث</button>'
+   +'<button id="upLater" style="padding:13px 24px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:transparent;color:#f5ead2;font-size:16px;cursor:pointer">بعدين</button>'
+   +'</div>';
+  document.body.appendChild(p);
+  p.querySelector("#upLater").onclick=()=>{p.style.display="none"};
+  p.querySelector("#upInstall").onclick=ev=>{
+   if(p.dataset.state==="error"){ev.target.textContent="بيحاول تاني…";try{NATIVE.checkUpdate()}catch(e){}return}
+   ev.target.textContent="بيتثبت… التطبيق هيقفل ويفتح";ev.target.disabled=true;
+   try{NATIVE.installUpdate()}catch(e){}
+  };
+ }
+ p.style.display="block";p.dataset.state=u.state;
+ p.querySelector("#upVer").textContent=u.version?("نسخة "+u.version):"";
+ const bar=p.querySelector("#upBar"),pct=p.querySelector("#upPct"),btn=p.querySelector("#upInstall");
+ if(u.state==="downloading"){
+  btn.disabled=true;btn.style.opacity=".45";btn.textContent="ثبّت التحديث";
+  if(u.percent!=null){bar.style.width=u.percent+"%";pct.textContent="بينزل… "+u.percent+"%"+(u.total?"  ("+fmtMB(u.received)+" من "+fmtMB(u.total)+")":"")}
+  else{bar.style.width="35%";pct.textContent="بينزل دلوقتي… استنى شوية"}
+ }else if(u.state==="ready"){
+  bar.style.width="100%";pct.textContent="خلص التنزيل ✓ جاهز للتثبيت";
+  btn.disabled=false;btn.style.opacity="1";btn.textContent="ثبّت التحديث دلوقتي";
+ }else if(u.state==="error"){
+  bar.style.width="0%";pct.textContent="حصلت مشكلة في التنزيل"+(u.message?": "+u.message:"");
+  btn.disabled=false;btn.style.opacity="1";btn.textContent="حاول تاني";
+ }
+}
 
 function showInstallUpdateBtn(){
  let b=document.getElementById("installUpdateBtn");

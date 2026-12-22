@@ -43,15 +43,18 @@ function getJson(url) {
     }).on('error', reject);
   });
 }
-function download(url, dest) {
+function download(url, dest, onProgress) {
   return new Promise((resolve, reject) => {
     const file = fs.createWriteStream(dest);
     const req = https.get(url, { headers: { 'User-Agent': 'mohamed-voice-assistant' } }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume(); file.close(); fs.unlink(dest, () => {});
-        return download(res.headers.location, dest).then(resolve, reject);
+        return download(res.headers.location, dest, onProgress).then(resolve, reject);
       }
       if (res.statusCode !== 200) { res.resume(); file.close(); return reject(new Error('download HTTP ' + res.statusCode)); }
+      const total = parseInt(res.headers['content-length'] || '0', 10);
+      let got = 0, lastPct = -1;
+      res.on('data', d => { got += d.length; if (total && onProgress) { const pct = Math.floor(got * 100 / total); if (pct !== lastPct) { lastPct = pct; onProgress(pct, got, total); } } });
       res.pipe(file);
       file.on('finish', () => file.close(() => resolve()));
     });
@@ -128,7 +131,7 @@ class SelfUpdater {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.mkdirSync(dir, { recursive: true });
       const zipPath = path.join(dir, asset.name);
-      await download(asset.browser_download_url, zipPath);
+      await download(asset.browser_download_url, zipPath, (pct, got, total) => this.onStatus('downloading', { version, percent: pct, received: got, total }));
       const digest = String(asset.digest || '').replace(/^sha256:/, '');
       if (digest) {
         const actual = await sha256(zipPath);

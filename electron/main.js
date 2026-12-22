@@ -198,7 +198,7 @@ function restoreDuckSync(){
     }catch(e){}
   }
 }
-function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webContents.send('update:status',{status,version:info&&info.version||'',message:info&&info.message||''}); }catch(e){} }
+function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webContents.send('update:status',{status,version:info&&info.version||'',message:info&&info.message||'',percent:info&&info.percent!=null?info.percent:null,received:info&&info.received||0,total:info&&info.total||0}); }catch(e){} }
 function refreshTrayMenu(){
   if(!tray) return;
   const items=[

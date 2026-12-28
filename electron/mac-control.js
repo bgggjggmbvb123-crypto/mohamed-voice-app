@@ -186,20 +186,19 @@ function createMacControl(deps) {
           return { ok: false, error: 'permission_missing',
             detail: 'التحكم مش واصل: Accessibility=' + cp.accessibility +
               ' ScreenRecording=' + cp.screenRecording +
-              '، والهوية اللي الماك شايفها: ' + (cp.identity || '') +
-              ' (' + (cp.attribution || '') + '). فعّل الإذن لـ «Mohamed Voice Assistant» نفسه، ولو موجود شيله وارجع ضيفه، وبعدين «اختبار التحكم».' };
+              '. الإيد هي Hammerspoon: دوس «تجهيز التحكم» من التراي وفعّله مرة واحدة في Accessibility و Screen Recording، وبعدين «اختبار التحكم».' };
         }
       } else if (permissions) {
         const st = permissions();
         if (st && st.accessibility === false) {
           if (openPermission) openPermission('accessibility');
           return { ok: false, error: 'permission_missing_accessibility',
-            detail: 'إذن Accessibility مش مفعّل لـ «Mohamed Voice Assistant». فتحتلك صفحة الإعدادات: فعّله، ولو موجود ومفعّل شيله وارجع ضيفه، وبعدين جرّب «اختبار التحكم» من التراي.' };
+            detail: 'إذن Accessibility مش واصل لـ Hammerspoon. دوس «تجهيز التحكم» من التراي.' };
         }
         if (st && st.screenRecording && st.screenRecording !== 'granted') {
           if (openPermission) openPermission('screen');
           return { ok: false, error: 'permission_missing_screen',
-            detail: 'إذن Screen Recording مش مفعّل لـ «Mohamed Voice Assistant»، فهي مش شايفة الشاشة. فتحتلك صفحة الإعدادات عشان تفعّله.' };
+            detail: 'إذن Screen Recording مش واصل لـ Hammerspoon، فهي مش شايفة الشاشة. دوس «تجهيز التحكم» من التراي.' };
         }
       }
       stopped = false; controlling = true;

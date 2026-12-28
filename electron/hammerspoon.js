@@ -1,0 +1,260 @@
+'use strict';
+/* Hammerspoon bridge — STABLE TCC IDENTITY (Mohamed exhausted 2026-12-28:
+   «تعبت بردو بتقولي الصفحه م متجاوبه وساعات بطلب منها حاجه تقول ماشي و
+   م بتعملها»). Root cause of the whole saga: this app is ad-hoc signed,
+   its cdhash changes every build, so Accessibility/Screen Recording
+   grants keep invalidating and spawned helpers get a different identity.
+   Hammerspoon is a signed/notarized stable app: Mohamed grants it ONCE,
+   the grant persists across every update of our app. Our app only sends
+   actions over localhost HTTP with a per-install token. Hammerspoon is
+   her hands; she stays the brain. No external exposure: server binds
+   localhost only and rejects any request without the token. */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = 27391;
+const MARKER = '-- mohamed-voice-bridge (managed by Mohamed Voice Assistant)';
+
+function luaModule(token) {
+  return MARKER + '\n' +
+`local TOKEN = ${JSON.stringify(token)}
+local PORT = ${PORT}
+local server = hs.httpserver.new(false, false)
+local function reply(tbl, code)
+  return hs.json.encode(tbl), code or 200, {["Content-Type"] = "application/json"}
+end
+local function cursor()
+  local p = hs.mouse.absolutePosition()
+  return {x = p.x, y = p.y}
+end
+local function frontInfo()
+  local app = hs.application.frontmostApplication()
+  local win = app and app:focusedWindow()
+  return {app = app and app:name() or "", window = win and win:title() or ""}
+end
+local function clickAt(x, y, button, count)
+  local pt = {x = x, y = y}
+  hs.mouse.absolutePosition(pt)
+  hs.timer.usleep(60000)
+  local downT = button == "right" and hs.eventtap.event.types.rightMouseDown
+    or hs.eventtap.event.types.leftMouseDown
+  local upT = button == "right" and hs.eventtap.event.types.rightMouseUp
+    or hs.eventtap.event.types.leftMouseUp
+  for i = 1, (count or 1) do
+    local d = hs.eventtap.event.newMouseEvent(downT, pt)
+    d:setProperty(hs.eventtap.event.properties.mouseEventClickState, i)
+    d:post()
+    hs.timer.usleep(40000)
+    local u = hs.eventtap.event.newMouseEvent(upT, pt)
+    u:setProperty(hs.eventtap.event.properties.mouseEventClickState, i)
+    u:post()
+    hs.timer.usleep(60000)
+  end
+  return cursor()
+end
+local actions = {}
+actions.ping = function(a)
+  return {ok = true, bridge = "hammerspoon", accessibility = hs.accessibilityState(),
+    cursor = cursor(), front = frontInfo()}
+end
+actions.status = actions.ping
+actions.screenshot = function(a)
+  local screen = hs.screen.mainScreen()
+  local img = screen:snapshot()
+  if not img then return {ok = false, error = "screenshot_failed",
+    detail = "Hammerspoon مش قادر يصور الشاشة: فعّل له Screen Recording"} end
+  local frame = screen:fullFrame()
+  local w = tonumber(a.width) or 1280
+  if frame.w > w then img = img:setSize({w = w, h = math.floor(frame.h * w / frame.w)}) end
+  local url = img:encodeAsURLString()
+  local b64 = url:match("base64,(.+)$") or ""
+  return {ok = true, base64 = b64, mime = "image/png",
+    screen = {x = frame.x, y = frame.y, w = frame.w, h = frame.h},
+    accessibility = hs.accessibilityState(), front = frontInfo()}
+end
+actions.move = function(a)
+  hs.mouse.absolutePosition({x = a.x, y = a.y})
+  hs.timer.usleep(50000)
+  local c = cursor()
+  return {ok = math.abs(c.x - a.x) < 3 and math.abs(c.y - a.y) < 3,
+    cursor = c, verified = true}
+end
+actions.click = function(a)
+  local c = clickAt(a.x, a.y, a.button or "left", a.count or 1)
+  return {ok = math.abs(c.x - a.x) < 3 and math.abs(c.y - a.y) < 3,
+    cursor = c, verified = true, front = frontInfo()}
+end
+actions.drag = function(a)
+  local from = {x = a.x, y = a.y}
+  local to = {x = a.x2, y = a.y2}
+  hs.mouse.absolutePosition(from)
+  hs.timer.usleep(60000)
+  hs.eventtap.event.newMouseEvent(hs.eventtap.event.types.leftMouseDown, from):post()
+  for i = 1, 12 do
+    local p = {x = from.x + (to.x - from.x) * i / 12,
+               y = from.y + (to.y - from.y) * i / 12}
+    hs.mouse.absolutePosition(p)
+    hs.eventtap.event.newMouseEvent(hs.eventtap.event.types.leftMouseDragged, p):post()
+    hs.timer.usleep(30000)
+  end
+  hs.eventtap.event.newMouseEvent(hs.eventtap.event.types.leftMouseUp, to):post()
+  return {ok = true, cursor = cursor(), verified = true}
+end
+actions.scroll = function(a)
+  local amt = tonumber(a.amount) or 3
+  if a.direction == "up" then amt = -amt end
+  hs.eventtap.scrollWheel({0, -amt}, {}, "line")
+  return {ok = true, cursor = cursor()}
+end
+actions.type = function(a)
+  hs.eventtap.keyStrokes(a.text or "")
+  return {ok = true, typed = a.text or "", front = frontInfo()}
+end
+actions.key = function(a)
+  hs.eventtap.keyStroke(a.mods or {}, a.key or "return")
+  return {ok = true, key = a.key, mods = a.mods}
+end
+actions.cursor = function(a) return {ok = true, cursor = cursor(), front = frontInfo()} end
+server:setInterface("localhost")
+server:setPort(PORT)
+server:setCallback(function(method, path_, headers, body)
+  if method ~= "POST" then return reply({ok = false, error = "post_only"}, 405) end
+  local ok, req = pcall(hs.json.decode, body or "{}")
+  if not ok or type(req) ~= "table" then
+    return reply({ok = false, error = "bad_json"}, 400) end
+  if req.token ~= TOKEN then
+    return reply({ok = false, error = "bad_token"}, 403) end
+  local fn = actions[req.action or ""]
+  if not fn then return reply({ok = false, error = "unknown_action"}, 400) end
+  local ok2, res = pcall(fn, req.args or {})
+  if not ok2 then return reply({ok = false, error = "lua_error",
+    detail = tostring(res)}, 500) end
+  return reply(res, 200)
+end)
+server:start()
+`;
+}
+
+function createHammerspoonBridge(deps) {
+  deps = deps || {};
+  const homeDir = deps.homeDir || process.env.HOME || '';
+  const userDataDir = deps.userDataDir || path.join(homeDir, '.mohamed-voice');
+  const fetchFn = deps.fetch || fetch;
+  const screenSize = deps.screenSize || (() => ({ x: 0, y: 0, width: 1440, height: 900 }));
+  const fsx = deps.fs || fs;
+
+  function tokenPath() { return path.join(userDataDir, 'hammerspoon-token'); }
+  function ensureToken() {
+    try {
+      const t = fsx.readFileSync(tokenPath(), 'utf8').trim();
+      if (/^[a-f0-9]{32,}$/.test(t)) return t;
+    } catch (e) {}
+    const t = crypto.randomBytes(24).toString('hex');
+    fsx.mkdirSync(userDataDir, { recursive: true });
+    fsx.writeFileSync(tokenPath(), t, { mode: 0o600 });
+    return t;
+  }
+  function hammerspoonInstalled() {
+    return fsx.existsSync('/Applications/Hammerspoon.app') ||
+      fsx.existsSync(path.join(homeDir, 'Applications', 'Hammerspoon.app'));
+  }
+  /* Install/refresh our module + one require line in init.lua.
+     Never clobbers his config: backup first, merge by marker. */
+  function installConfig() {
+    const dir = path.join(homeDir, '.hammerspoon');
+    fsx.mkdirSync(dir, { recursive: true });
+    const token = ensureToken();
+    const modulePath = path.join(dir, 'mohamed-voice.lua');
+    fsx.writeFileSync(modulePath, luaModule(token), { mode: 0o600 });
+    const initPath = path.join(dir, 'init.lua');
+    let init = '';
+    try { init = fsx.readFileSync(initPath, 'utf8'); } catch (e) {}
+    if (!init.includes('mohamed-voice')) {
+      if (init) fsx.writeFileSync(initPath + '.bak-mohamed-voice', init);
+      const line = '\n' + MARKER + '\nrequire("mohamed-voice")\n';
+      fsx.writeFileSync(initPath, init + line);
+    }
+    return { ok: true, modulePath, initPath };
+  }
+  async function call(action, args, timeoutMs) {
+    const token = ensureToken();
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), timeoutMs || 15000);
+    try {
+      const r = await fetchFn(`http://127.0.0.1:${PORT}/action`, {
+        method: 'POST', signal: c.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, action, args: args || {} }),
+      });
+      const j = await r.json().catch(() => null);
+      if (!j) return { ok: false, error: 'bridge_bad_reply', status: r.status };
+      return j;
+    } catch (e) {
+      return { ok: false, error: 'hammerspoon_not_running',
+        detail: 'Hammerspoon مش شغال أو إعداد التحكم مش متثبت. دوس «تجهيز التحكم» من أيقونة التطبيق فوق.' };
+    } finally { clearTimeout(t); }
+  }
+  function toPx(x, y) {
+    const b = screenSize();
+    return { x: Math.round((b.x || 0) + Math.max(0, Math.min(1, x)) * b.width),
+             y: Math.round((b.y || 0) + Math.max(0, Math.min(1, y)) * b.height) };
+  }
+  const MODS = { cmd: 'cmd', command: 'cmd', ctrl: 'ctrl', control: 'ctrl',
+    alt: 'alt', option: 'alt', shift: 'shift' };
+  const KEYS = { enter: 'return', return: 'return', esc: 'escape', escape: 'escape',
+    tab: 'tab', space: 'space', delete: 'delete', backspace: 'delete',
+    left: 'left', right: 'right', up: 'up', down: 'down', home: 'home', end: 'end' };
+
+  return {
+    PORT, ensureToken, installConfig, hammerspoonInstalled, call,
+    async status() {
+      if (!hammerspoonInstalled())
+        return { ok: false, installed: false, error: 'hammerspoon_missing',
+          detail: 'Hammerspoon مش متثبت. دوس «تجهيز التحكم» وهيفتحلك صفحة تنزيله الرسمية.' };
+      const r = await call('ping', {}, 5000);
+      return { ...r, installed: true, identity: 'Hammerspoon' };
+    },
+    async checkPermissions() {
+      const st = await this.status();
+      if (!st.ok) return { ok: false, installed: st.installed,
+        accessibility: false, screenRecording: false, identity: 'Hammerspoon',
+        detail: st.detail };
+      /* Screenshot probe proves Screen Recording for Hammerspoon. */
+      const shot = await call('screenshot', { width: 320 }, 8000);
+      return { ok: true, installed: true, identity: 'Hammerspoon',
+        accessibility: !!st.accessibility,
+        screenRecording: !!(shot && shot.ok && shot.base64) };
+    },
+    async capture() {
+      const r = await call('screenshot', { width: 1280 }, 20000);
+      if (!r.ok || !r.base64)
+        return { ok: false, error: r.error || 'screenshot_failed',
+          detail: r.detail || 'Hammerspoon مش قادر يصور الشاشة: فعّل له Screen Recording من «تجهيز التحكم».' };
+      const hash = crypto.createHash('sha1').update(r.base64.slice(0, 4096)).digest('hex');
+      return { ok: true, base64: r.base64, mime: r.mime || 'image/png', hash,
+               tree: r.front ? `Front app: ${r.front.app} — ${r.front.window}` : '' };
+    },
+    async move(x, y) { const p = toPx(x, y); return call('move', p); },
+    async click(x, y, opts) {
+      const p = toPx(x, y);
+      return call('click', { ...p, button: (opts && opts.button) || 'left',
+                             count: (opts && opts.count) || 1 });
+    },
+    async drag(x, y, x2, y2) {
+      const a = toPx(x, y), b = toPx(x2, y2);
+      return call('drag', { x: a.x, y: a.y, x2: b.x, y2: b.y });
+    },
+    async scroll(direction, amount) { return call('scroll', { direction, amount }); },
+    async type(text) { return call('type', { text: String(text || '') }); },
+    async key(combo) {
+      const parts = String(combo || '').toLowerCase().split('+').map(s => s.trim()).filter(Boolean);
+      const key = KEYS[parts[parts.length - 1]] || parts[parts.length - 1];
+      const mods = parts.slice(0, -1).map(p => MODS[p]).filter(Boolean);
+      if (!key) return { ok: false, error: 'unsupported_key', combo };
+      return call('key', { mods, key });
+    },
+  };
+}
+
+module.exports = { createHammerspoonBridge, luaModule, PORT, MARKER };

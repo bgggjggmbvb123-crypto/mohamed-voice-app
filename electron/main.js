@@ -2,7 +2,7 @@ const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, gl
 const { createMacControl } = require('./mac-control');
 const { SelfUpdater } = require('./updater');
 const { createScreenAgent, VISION_PROMPT } = require('./screen-agent');
-const { createCuaDriver } = require('./cua-driver');
+const { createHammerspoonBridge } = require('./hammerspoon');
 const crypto = require('crypto');
 const { execFile, execFileSync } = require('child_process');
 const path = require('path');
@@ -13,6 +13,15 @@ function createWindow() {
     width: 900, height: 900, backgroundColor: '#f4eee5', title: 'مساعد محمد الصوتي',
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   });
+  /* «الصفحة مش متجاوبة»: renderer hang must self-heal, never freeze her.
+     Root suspects were the Cua daemon spawn + heavy page; Cua is gone
+     (Hammerspoon hands now) and this watchdog reloads a hung renderer. */
+  let unresponsiveReloads=0;
+  win.webContents.on('unresponsive',()=>{
+    if(unresponsiveReloads<3){unresponsiveReloads++;try{win.webContents.reload();}catch(e){}}
+    else { try{new Notification({title:'المساعد',body:'الصفحة علّقت، اقفل التطبيق وافتحه تاني'}).show();}catch(e){} }
+  });
+  win.webContents.on('responsive',()=>{unresponsiveReloads=0;});
   loadRenderer();
   // Keep listening in background: hide instead of close
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
@@ -260,10 +269,10 @@ function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webConten
 /* «اختبار التحكم»: he SEES control work — cursor draws a small circle,
    then she types into a test field and we read the value back. */
 async function controlSelfTest(){
-  const input=getCuaDriver();
+  const input=getHands();
   const st=await input.status();
   const perm=permissionsStatus();
-  const cuaPerm=(st&&st.permissions)||null;
+  const cuaPerm=st;
   const b=screen.getPrimaryDisplay().bounds;
   const cx=0.5, cy=0.5, r=0.06;
   let moved=true;
@@ -293,14 +302,13 @@ async function controlSelfTest(){
   const detail=ok
     ? 'التحكم شغال فعلًا: المؤشر اتحرك قدامك وكتبت «'+typedValue+'» بنفسها.'
     : (!moved
-      ? 'المؤشر ما اتحركش، يعني إذن Accessibility مش واصل للتطبيق فعليًا. افتح الإعدادات، شيل «Mohamed Voice Assistant» من Accessibility وارجع ضيفه وفعّله، وبعدين جرّب الاختبار تاني.'
-      : 'المؤشر اتحرك بس الكتابة ما وصلتش. جرّب تشيل التطبيق من Accessibility وترجع تضيفه.');
+      ? 'المؤشر ما اتحركش، يعني إذن Accessibility مش واصل لـ Hammerspoon. دوس «تجهيز التحكم» من التراي وفعّل Hammerspoon في Accessibility.'
+      : 'المؤشر اتحرك بس الكتابة ما وصلتش. اتأكد إن Hammerspoon مفعّل في Accessibility.');
   const res=await dialog.showMessageBox(win,{type:ok?'info':'warning',
     title:'اختبار التحكم',message:ok?'التحكم شغال':'التحكم لسه مش واصل',
     detail:detail+'\n\nAccessibility: '+(perm.accessibility?'مفعّل':'مش مفعّل')
-      +' · Screen Recording: '+perm.screenRecording
-      +(cuaPerm?'\nهوية الإذن اللي الماك شايفها: '+(cuaPerm.identity||'')+' ('+(cuaPerm.attribution||'')+')':'')
-      +(st.ok?'':' · أداة التحكم Cua Driver: '+(st.error||'مش شغالة')),
+      +(cuaPerm?'\nإيد التحكم: Hammerspoon'+(st.installed?' (متثبت)':' (مش متثبت)')+(st.accessibility?' · Accessibility واصل':' · Accessibility مش واصل'):'')
+      +(st.ok?'':'\n'+(st.detail||st.error||'')),
     buttons:ok?['تمام']:['افتح إعدادات Accessibility','تمام'],
     defaultId:0,cancelId:ok?0:1});
   if(!ok&&res.response===0)
@@ -314,6 +322,7 @@ function refreshTrayMenu(){
   ];
   if(updateReady) items.push({label:'ثبّت التحديث دلوقتي',click:()=>installUpdateNow()});
   items.push({label:'وقفي التحكم',click:()=>{getMacControl().execute('stop_control',{});}},
+    {label:'تجهيز التحكم',click:()=>setupControl()},
     {label:'اختبار التحكم',click:()=>controlSelfTest()},
     {label:'إذن Accessibility',click:()=>shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')},
     {label:'إذن Screen Recording',click:()=>shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')},
@@ -381,7 +390,7 @@ const overlay={
    native input -> verify. No Freefall (Mohamed: too slow, she does
    it herself). Key comes from her page settings via IPC, local only,
    never logged or sent anywhere except Google's Gemini API. */
-async function captureScreen(){ return getCuaDriver().capture(); }
+async function captureScreen(){ return getHands().capture(); }
 async function visionDecide({instruction,image,history,apiKey}){
   const prompt=VISION_PROMPT+'\n\nTask: '+instruction+
     (image.tree?'\n\nAccessibility tree of the front window (prefer element_token clicks):\n'+image.tree:'')+
@@ -403,24 +412,58 @@ async function visionDecide({instruction,image,history,apiKey}){
     return parts.map(p=>p.text||'').join('');
   }finally{clearTimeout(t);}
 }
-/* Cua Driver embedded hands: spawned directly from this app in
-   embedded mode, so TCC grants attach to Mohamed Voice Assistant
-   itself. Replaces the Swift helper whose identity macOS did not
-   cover with the app grant. */
-let cuaDriver=null;
-function getCuaDriver(){
-  if(cuaDriver) return cuaDriver;
-  const binaryPath=app.isPackaged
-    ? path.join(process.resourcesPath,'cua-driver')
-    : path.join(__dirname,'..','vendor','cua-driver');
-  cuaDriver=createCuaDriver({binaryPath});
-  return cuaDriver;
+/* Hammerspoon hands: stable signed identity, grant once, survives our
+   updates. Cua Driver removed — its spawn/identity fight is over. */
+let hands=null;
+function getHands(){
+  if(hands) return hands;
+  hands=createHammerspoonBridge({
+    homeDir:process.env.HOME,
+    userDataDir:app.getPath('userData'),
+    screenSize:()=>screen.getPrimaryDisplay().bounds,
+  });
+  return hands;
+}
+/* One-click «تجهيز التحكم»: install config, launch Hammerspoon, open
+   exact grant panes for Hammerspoon, then prove it with the self test. */
+async function setupControl(){
+  const h=getHands();
+  if(!h.hammerspoonInstalled()){
+    const r=await dialog.showMessageBox(win,{type:'info',title:'تجهيز التحكم',
+      message:'محتاجين Hammerspoon مرة واحدة',
+      detail:'ده برنامج مجاني رسمي هيبقى إيدها على الجهاز. هتديه إذن Accessibility و Screen Recording مرة واحدة بس، وبعدها التحكم يفضل شغال مهما التطبيق اتحدّث. هنفتح صفحة تنزيله الرسمية، ثبّته في Applications وافتحه، وبعدين دوس «تجهيز التحكم» تاني.',
+      buttons:['افتح صفحة التنزيل الرسمية','تمام'],defaultId:0,cancelId:1});
+    if(r.response===0) shell.openExternal('https://github.com/Hammerspoon/hammerspoon/releases/latest');
+    return {ok:false,error:'hammerspoon_missing'};
+  }
+  const inst=h.installConfig();
+  await run('open',['-a','Hammerspoon']);
+  await new Promise(r=>setTimeout(r,2500));
+  const st=await h.status();
+  if(!st.ok){
+    await dialog.showMessageBox(win,{type:'info',title:'تجهيز التحكم',
+      message:'ركّبنا إعداد التحكم',
+      detail:'لو Hammerspoon طلب Reload Config دوس Reload، وبعدين دوس «تجهيز التحكم» تاني. الإعداد محفوظ في ~/.hammerspoon ومش لمسنا إعداداتك القديمة (في نسخة احتياطية).',
+      buttons:['تمام']});
+    return {ok:false,error:st.error,installed:inst};
+  }
+  const perm=await h.checkPermissions();
+  if(!perm.accessibility||!perm.screenRecording){
+    const r=await dialog.showMessageBox(win,{type:'warning',title:'تجهيز التحكم',
+      message:'فعّل Hammerspoon مرة واحدة',
+      detail:'Accessibility: '+(perm.accessibility?'واصل':'مش واصل')+' · Screen Recording: '+(perm.screenRecording?'واصل':'مش واصل')+'. فعّل Hammerspoon في الصفحتين دول، وبعدين دوس «اختبار التحكم». دي آخر مرة هتعملها.',
+      buttons:['افتح Accessibility','افتح Screen Recording','تمام'],defaultId:0,cancelId:2});
+    if(r.response===0) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+    if(r.response===1) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+    return {ok:false,error:'permission_missing',perm};
+  }
+  return controlSelfTest();
 }
 const agentInput={
-  click:(x,y,opts)=>getCuaDriver().click(x,y,opts),
-  type:(text)=>getCuaDriver().type(text),
-  key:(combo)=>getCuaDriver().key(combo),
-  scroll:(direction,amount)=>getCuaDriver().scroll(direction,amount),
+  click:(x,y,opts)=>getHands().click(x,y,opts),
+  type:(text)=>getHands().type(text),
+  key:(combo)=>getHands().key(combo),
+  scroll:(direction,amount)=>getHands().scroll(direction,amount),
 };
 let screenAgent=null;
 function getScreenAgent(){
@@ -450,9 +493,9 @@ function getMacControl(){
     },
     auditPath:path.join(app.getPath('userData'),'control-audit.log'),
     homeDir:process.env.HOME,
-    playMusic, musicControl, input:getCuaDriver(),
+    playMusic, musicControl, input:getHands(),
     permissions:permissionsStatus,
-    cuaPermissions:()=>getCuaDriver().checkPermissions(),
+    cuaPermissions:()=>getHands().checkPermissions(),
     openPermission:(which)=>shell.openExternal(
       'x-apple.systempreferences:com.apple.preference.security?'+
       ({accessibility:'Privacy_Accessibility',screen:'Privacy_ScreenCapture'}[which]||'Privacy')),
@@ -484,7 +527,7 @@ function registerDeviceIpc(){
   ipcMain.handle('device:typeText', async (e,a)=>{
     const text=String((a&&a.text)||'').slice(0,2000);
     if(!text) return {ok:false,error:'empty text'};
-    const r=await getCuaDriver().type(text);
+    const r=await getHands().type(text);
     return {ok:r.ok,error:r.ok?'':(r.detail||r.error),text};
   });
   ipcMain.handle('device:openApp', (e,a)=>openApp(a&&a.app,a&&a.query));
@@ -533,5 +576,5 @@ app.whenReady().then(() => {
   tray.on('click', () => { win.show(); win.focus(); win.webContents.send('device:wake'); });
   app.on('activate', () => { win.show(); });
 });
-app.on('before-quit', () => { quitting = true; try{if(cuaDriver)cuaDriver.stop();}catch(e){} restoreDuckSync(); try{globalShortcut.unregisterAll();}catch(e){} });
+app.on('before-quit', () => { quitting = true; restoreDuckSync(); try{globalShortcut.unregisterAll();}catch(e){} });
 app.on('window-all-closed', () => { /* stay in tray/background */ });

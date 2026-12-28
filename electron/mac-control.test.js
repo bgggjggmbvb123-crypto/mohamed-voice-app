@@ -92,3 +92,21 @@ test('unknown action + bad url rejected', async () => {
   assert.equal((await mc.execute('rm_rf', {})).error, 'unknown_action');
   assert.equal((await mc.execute('open_url', { text: 'file:///etc/passwd' })).error, 'bad_url');
 });
+
+test('control preflight: missing Accessibility opens exact pane, agent never runs', async () => {
+  const opened = [];
+  const { mc, calls } = make({ deps: {
+    permissions: () => ({ accessibility: false, screenRecording: 'granted' }),
+    openPermission: w => opened.push(w),
+  } });
+  const r = await mc.execute('control_screen', { text: 'افتحي المتصفح ودوسي', api_key: 'k' });
+  assert.equal(r.error, 'permission_missing_accessibility');
+  assert.deepEqual(opened, ['accessibility']);
+  assert.ok(!calls.some(c => c[0] === 'agent_run'));
+  const noScreen = make({ deps: {
+    permissions: () => ({ accessibility: true, screenRecording: 'denied' }),
+    openPermission: w => opened.push(w),
+  } });
+  const r2 = await noScreen.mc.execute('control_screen', { text: 'x', api_key: 'k' });
+  assert.equal(r2.error, 'permission_missing_screen');
+});

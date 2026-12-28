@@ -2,6 +2,8 @@ const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, gl
 const { createMacControl } = require('./mac-control');
 const { SelfUpdater } = require('./updater');
 const { createScreenAgent, VISION_PROMPT } = require('./screen-agent');
+const { createNativeInput } = require('./native-input');
+const crypto = require('crypto');
 const { execFile, execFileSync } = require('child_process');
 const path = require('path');
 let win, tray, quitting = false, updateReady=false;
@@ -90,29 +92,25 @@ function ensurePlayer(){
   playerWin.on('closed',()=>{playerWin=null;});
   return playerWin;
 }
+const PLAYER_URL='https://pipecat.divmo.dpdns.org/player';
 async function playYouTubeVerified(videoId,title,query){
   const w=ensurePlayer();
-  const html='<!doctype html><body style="margin:0;background:#17120d"><div id="p"></div><script src="https://www.youtube.com/iframe_api"></'+'script><script>'
-    +'window.__state=-1;window.__title="";var player;'
-    +'function onYouTubeIframeAPIReady(){player=new YT.Player("p",{width:"440",height:"262",videoId:"'+videoId+'",'
-    +'playerVars:{autoplay:1,playsinline:1,rel:0},events:{'
-    +'onReady:function(e){e.target.setVolume(90);e.target.playVideo();},'
-    +'onStateChange:function(e){window.__state=e.data;try{window.__title=player.getVideoData().title||"";}catch(_){}}'
-    +'}});}'
-    +'window.__play=function(){if(player&&player.playVideo)player.playVideo();};'
-    +'window.__pause=function(){if(player&&player.pauseVideo)player.pauseVideo();};'
-    +'window.__vol=function(v){if(player&&player.setVolume)player.setVolume(v);};'
-    +'</'+'script></body>';
-  await w.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
+  /* Hosted https page with a real origin: the old data: URL embed had
+     no origin -> YouTube Error 153 full-screen (Mohamed, 2026-12-28). */
+  try{ await w.loadURL(PLAYER_URL+'?v='+encodeURIComponent(videoId)); }
+  catch(e){ return {ok:false,verified:false,playing:false,platform:'youtube',query,videoId,
+    track:title||query,error:'player_page_failed',
+    detail:'صفحة المشغّل ما فتحتش.'}; }
   w.showInactive();
   for(let i=0;i<24;i++){
     await new Promise(r=>setTimeout(r,500));
     if(!playerWin||playerWin.isDestroyed()) break;
     try{
-      const st=await w.webContents.executeJavaScript('({state:window.__state,title:window.__title})');
+      const st=await w.webContents.executeJavaScript('({state:window.__state,title:window.__title,error:window.__error})');
       if(st&&st.state===1)
         return {ok:true,verified:true,playing:true,platform:'youtube',query,videoId,
                 track:st.title||title||query,app:'مشغّلها على الماك'};
+      if(st&&st.error) break;
     }catch(e){}
   }
   return {ok:false,verified:false,playing:false,platform:'youtube',query,videoId,
@@ -259,6 +257,54 @@ function restoreDuckSync(){
   }
 }
 function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webContents.send('update:status',{status,version:info&&info.version||'',message:info&&info.message||'',percent:info&&info.percent!=null?info.percent:null,received:info&&info.received||0,total:info&&info.total||0}); }catch(e){} }
+/* «اختبار التحكم»: he SEES control work — cursor draws a small circle,
+   then she types into a test field and we read the value back. */
+async function controlSelfTest(){
+  const input=getNativeInput();
+  const st=await input.status();
+  const perm=permissionsStatus();
+  const b=screen.getPrimaryDisplay().bounds;
+  const cx=0.5, cy=0.5, r=0.06;
+  let moved=true;
+  for(let i=0;i<=12;i++){
+    const a=(i/12)*Math.PI*2;
+    const res=await input.move(cx+Math.cos(a)*r, cy+Math.sin(a)*r*(b.width/b.height));
+    if(!res.ok){ moved=false; break; }
+    await new Promise(res2=>setTimeout(res2,60));
+  }
+  let typed=false, typedValue='';
+  if(moved){
+    const tw=new BrowserWindow({width:420,height:180,title:'اختبار التحكم',
+      webPreferences:{contextIsolation:true,nodeIntegration:false}});
+    await tw.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(
+      '<body style="font-family:-apple-system;background:#f4eee5;padding:24px;text-align:center">'
+      +'<p>هي هتكتب هنا بنفسها…</p><input id="t" style="font-size:20px;padding:10px;width:90%;text-align:center"></body>'));
+    tw.show(); tw.focus();
+    await new Promise(res2=>setTimeout(res2,500));
+    await tw.webContents.executeJavaScript('document.getElementById("t").focus()');
+    await input.type('يا هلا يا محمد');
+    await new Promise(res2=>setTimeout(res2,400));
+    typedValue=await tw.webContents.executeJavaScript('document.getElementById("t").value').catch(()=>'');
+    typed=typedValue.includes('يا هلا');
+    setTimeout(()=>{ try{tw.close();}catch(e){} },2500);
+  }
+  const ok=moved&&typed;
+  const detail=ok
+    ? 'التحكم شغال فعلًا: المؤشر اتحرك قدامك وكتبت «'+typedValue+'» بنفسها.'
+    : (!moved
+      ? 'المؤشر ما اتحركش، يعني إذن Accessibility مش واصل للتطبيق فعليًا. افتح الإعدادات، شيل «Mohamed Voice Assistant» من Accessibility وارجع ضيفه وفعّله، وبعدين جرّب الاختبار تاني.'
+      : 'المؤشر اتحرك بس الكتابة ما وصلتش. جرّب تشيل التطبيق من Accessibility وترجع تضيفه.');
+  const res=await dialog.showMessageBox(win,{type:ok?'info':'warning',
+    title:'اختبار التحكم',message:ok?'التحكم شغال':'التحكم لسه مش واصل',
+    detail:detail+'\n\nAccessibility: '+(perm.accessibility?'مفعّل':'مش مفعّل')
+      +' · Screen Recording: '+perm.screenRecording
+      +(st.ok?'':' · أداة التحكم الداخلية: مش موجودة'),
+    buttons:ok?['تمام']:['افتح إعدادات Accessibility','تمام'],
+    defaultId:0,cancelId:ok?0:1});
+  if(!ok&&res.response===0)
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+  return {ok,moved,typed};
+}
 function refreshTrayMenu(){
   if(!tray) return;
   const items=[
@@ -266,7 +312,9 @@ function refreshTrayMenu(){
   ];
   if(updateReady) items.push({label:'ثبّت التحديث دلوقتي',click:()=>installUpdateNow()});
   items.push({label:'وقفي التحكم',click:()=>{getMacControl().execute('stop_control',{});}},
-    {label:'أذونات التحكم (Accessibility / Screen)',click:()=>shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')},
+    {label:'اختبار التحكم',click:()=>controlSelfTest()},
+    {label:'إذن Accessibility',click:()=>shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')},
+    {label:'إذن Screen Recording',click:()=>shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')},
     {type:'separator'},{label:'اقفل خالص',click:()=>{quitting=true;app.quit()}});
   tray.setContextMenu(Menu.buildFromTemplate(items));
 }
@@ -339,7 +387,9 @@ async function captureScreen(){
       thumbnailSize:{width:Math.round(bounds.width*scale),height:Math.round(bounds.height*scale)}});
     if(!sources.length||sources[0].thumbnail.isEmpty())
       return {ok:false,error:'محتاجة إذن Screen Recording من الإعدادات'};
-    return {ok:true,mime:'image/jpeg',base64:sources[0].thumbnail.toJPEG(72).toString('base64')};
+    const jpg=sources[0].thumbnail.toJPEG(72);
+    return {ok:true,mime:'image/jpeg',base64:jpg.toString('base64'),
+      hash:crypto.createHash('sha1').update(jpg).digest('hex')};
   }catch(e){ return {ok:false,error:'محتاجة إذن Screen Recording من الإعدادات'}; }
 }
 async function visionDecide({instruction,image,history,apiKey}){
@@ -362,30 +412,21 @@ async function visionDecide({instruction,image,history,apiKey}){
     return parts.map(p=>p.text||'').join('');
   }finally{clearTimeout(t);}
 }
-const jxa = code => run('osascript',['-l','JavaScript','-e',code]);
+/* Native CGEvent input via the bundled Swift helper (same bundle =
+   the Accessibility grant he gives the app covers it). Verified by
+   cursor readback; blocked input is reported, never silently looped. */
+let nativeInput=null;
+function getNativeInput(){
+  if(nativeInput) return nativeInput;
+  nativeInput=createNativeInput({app,
+    getBounds:()=>screen.getPrimaryDisplay().bounds});
+  return nativeInput;
+}
 const agentInput={
-  async click(x,y){
-    const b=screen.getPrimaryDisplay().bounds;
-    const px=Math.round(b.x+x*b.width), py=Math.round(b.y+y*b.height);
-    let r=await osa('tell application "System Events" to click at {'+px+', '+py+'}');
-    if(!r.ok) r=await jxa('ObjC.import("CoreGraphics");var p=$.CGPointMake('+px+','+py+');'
-      +'var d=$.CGEventCreateMouseEvent(null,1,p,0);$.CGEventPost(0,d);'
-      +'var u=$.CGEventCreateMouseEvent(null,2,p,0);$.CGEventPost(0,u);');
-    return {ok:r.ok,error:r.ok?undefined:'محتاجة إذن Accessibility من الإعدادات'};
-  },
-  async type(text){
-    const r=await osa('tell application "System Events" to keystroke "'+esc(String(text).slice(0,2000))+'"');
-    return {ok:r.ok,error:r.ok?undefined:'محتاجة إذن Accessibility من الإعدادات'};
-  },
-  async key(combo){
-    const r=await getMacControl().execute('key_press',{text:combo});
-    return {ok:!!r.ok,error:r.error};
-  },
-  async scroll(direction,amount){
-    const delta=(direction==='up'?1:-1)*amount*6;
-    const r=await jxa('ObjC.import("CoreGraphics");var e=$.CGEventCreateScrollWheelEvent(null,1,1,'+delta+');$.CGEventPost(0,e);');
-    return {ok:r.ok,error:r.ok?undefined:'scroll failed'};
-  },
+  click:(x,y)=>getNativeInput().click(x,y),
+  type:(text)=>getNativeInput().type(text),
+  key:(combo)=>getNativeInput().key(combo),
+  scroll:(direction,amount)=>getNativeInput().scroll(direction,amount),
 };
 let screenAgent=null;
 function getScreenAgent(){
@@ -415,7 +456,11 @@ function getMacControl(){
     },
     auditPath:path.join(app.getPath('userData'),'control-audit.log'),
     homeDir:process.env.HOME,
-    playMusic, musicControl,
+    playMusic, musicControl, input:getNativeInput(),
+    permissions:permissionsStatus,
+    openPermission:(which)=>shell.openExternal(
+      'x-apple.systempreferences:com.apple.preference.security?'+
+      ({accessibility:'Privacy_Accessibility',screen:'Privacy_ScreenCapture'}[which]||'Privacy')),
     screenSize:()=>screen.getPrimaryDisplay().bounds,
   });
   return macControl;
@@ -444,8 +489,8 @@ function registerDeviceIpc(){
   ipcMain.handle('device:typeText', async (e,a)=>{
     const text=String((a&&a.text)||'').slice(0,2000);
     if(!text) return {ok:false,error:'empty text'};
-    const r=await osa('tell application "System Events" to keystroke "'+esc(text)+'"');
-    return {ok:r.ok,error:r.ok?'':r.error,text};
+    const r=await getNativeInput().type(text);
+    return {ok:r.ok,error:r.ok?'':(r.detail||r.error),text};
   });
   ipcMain.handle('device:openApp', (e,a)=>openApp(a&&a.app,a&&a.query));
   ipcMain.handle('device:playMusic', (e,a)=>playMusic(a&&a.query,a&&a.platform));

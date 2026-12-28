@@ -27,6 +27,9 @@ function createMacControl(deps) {
     playMusic,      // existing verified music player from main
     musicControl,   // existing music control from main
     screenSize,     // ()=>{width,height}
+    input,          // native CGEvent input (native-input.js) — verified
+    permissions,    // ()=>({accessibility, screenRecording, microphone})
+    openPermission, // (which)=>void opens exact Settings pane
   } = deps;
 
   const esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').slice(0, 2000);
@@ -79,6 +82,8 @@ function createMacControl(deps) {
       if (!text) return { ok: false, error: 'empty_text' };
       if (PASSWORD_LIKE.test(text)) return { ok: false, error: 'password_refused', detail: 'Never type passwords.' };
       if (!(await guardSensitive(text, 'تكتب نص ممكن يكون حساس'))) return { ok: false, error: 'not_confirmed' };
+      if (input) { const r = await input.type(text);
+        return { ok: r.ok, text, verified: r.ok, error: r.ok ? undefined : (r.detail || r.error) }; }
       const r = await osa(`tell application "System Events" to keystroke "${esc(text)}"`);
       return { ok: r.ok, text, error: r.ok ? undefined : 'محتاجة إذن Accessibility من الإعدادات' };
     },
@@ -136,11 +141,16 @@ function createMacControl(deps) {
       const x = Math.round(Math.max(0, Math.min(1, Number(a.value) || 0)) * size.width);
       const y = Math.round(Math.max(0, Math.min(1, Number(a.extra) || 0)) * size.height);
       if (overlay) overlay.highlight(x / size.width, y / size.height, '');
+      if (input) { const r = await input.click(Number(a.value) || 0, Number(a.extra) || 0);
+        return { ok: r.ok, verified: !!r.verified, x: r.x, y: r.y,
+                 error: r.ok ? undefined : (r.detail || r.error), pane: r.pane }; }
       const r = await osa(`tell application "System Events" to click at {${x}, ${y}}`);
       return { ok: r.ok, x, y, error: r.ok ? undefined : 'محتاجة إذن Accessibility من الإعدادات' };
     },
     async key_press(a) {
       const combo = String(a.text || '').toLowerCase().trim();
+      if (input) { const r = await input.key(combo);
+        return { ok: r.ok, combo, error: r.ok ? undefined : (r.detail || r.error) }; }
       const mods = { cmd: 'command down', command: 'command down', ctrl: 'control down',
                      alt: 'option down', option: 'option down', shift: 'shift down' };
       const keys = { enter: 36, return: 36, esc: 53, escape: 53, tab: 48, space: 49,
@@ -168,6 +178,19 @@ function createMacControl(deps) {
       if (!screenAgent) return { ok: false, error: 'screen_agent_unavailable' };
       if (!a.api_key) return { ok: false, error: 'no_api_key',
         detail: 'محتاجة مفتاح Gemini في إعدادات التطبيق عشان تشوف الشاشة.' };
+      if (permissions) {
+        const st = permissions();
+        if (st && st.accessibility === false) {
+          if (openPermission) openPermission('accessibility');
+          return { ok: false, error: 'permission_missing_accessibility',
+            detail: 'إذن Accessibility مش مفعّل لـ «Mohamed Voice Assistant». فتحتلك صفحة الإعدادات: فعّله، ولو موجود ومفعّل شيله وارجع ضيفه، وبعدين جرّب «اختبار التحكم» من التراي.' };
+        }
+        if (st && st.screenRecording && st.screenRecording !== 'granted') {
+          if (openPermission) openPermission('screen');
+          return { ok: false, error: 'permission_missing_screen',
+            detail: 'إذن Screen Recording مش مفعّل لـ «Mohamed Voice Assistant»، فهي مش شايفة الشاشة. فتحتلك صفحة الإعدادات عشان تفعّله.' };
+        }
+      }
       stopped = false; controlling = true;
       try {
         const result = await screenAgent.run(instruction, a.api_key);

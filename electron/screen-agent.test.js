@@ -78,3 +78,16 @@ test('stuck loop asks instead of spinning; parseAction robust', async () => {
                    { action: 'done', summary: 'تم' });
   assert.equal(parseAction('no json here'), null);
 });
+
+test('blocked input stops honestly with pane, no silent loop', async () => {
+  const { agent } = make(
+    [{ action: 'click', x: 500, y: 500, label: 'زرار' }],
+    { deps: { input: {
+      click: async () => ({ ok: false, error: 'input_blocked', pane: 'Privacy_Accessibility',
+                            detail: 'الدوسة ما وصلتش' }),
+      type: async () => ({ ok: true }), key: async () => ({ ok: true }),
+      scroll: async () => ({ ok: true }) } } });
+  const r = await agent.run('دوسي الزرار', 'k');
+  assert.equal(r.ok, false); assert.equal(r.error, 'input_blocked');
+  assert.equal(r.pane, 'Privacy_Accessibility'); assert.equal(r.steps, 1);
+});

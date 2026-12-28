@@ -60,6 +60,7 @@ function createScreenAgent(deps) {
       detail: 'She is already controlling the screen; stop first or wait.' };
     stopped = false; running = true;
     const history = [];
+    let lastShotHash = null;
     const seen = new Map();
     if (overlay) overlay.show('هي بتتحكم في الشاشة… قول «وقفي» للإيقاف');
     try {
@@ -70,6 +71,9 @@ function createScreenAgent(deps) {
           return { ok: false, error: 'screenshot_failed',
             detail: (shot && shot.error) || 'محتاجة إذن Screen Recording من الإعدادات',
             alternative: 'فعّل Screen Recording للتطبيق من «أذونات التحكم» وبعدين جرّب تاني.' };
+        if (shot.hash && lastShotHash && shot.hash === lastShotHash && history.length)
+          history.push('(الشاشة ما اتغيرتش بعد الخطوة اللي فاتت)');
+        if (shot.hash) lastShotHash = shot.hash;
         let decision;
         try {
           decision = parseAction(await vision({ instruction: task, image: shot, history, apiKey }));
@@ -120,8 +124,9 @@ function createScreenAgent(deps) {
           if (stopped) return { ok: false, stopped: true, error: 'stopped_by_mohamed', steps: step };
           const r = await input.click(x, y);
           if (!r || !r.ok)
-            return { ok: false, error: 'click_failed', steps: step,
-              detail: (r && r.error) || 'محتاجة إذن Accessibility من الإعدادات' };
+            return { ok: false, error: (r && r.error) || 'click_failed', steps: step,
+              pane: r && r.pane,
+              detail: (r && (r.detail || r.error)) || 'محتاجة إذن Accessibility من الإعدادات' };
           history.push(`step ${step}: clicked (${decision.x},${decision.y}) ${label}`);
         } else if (decision.action === 'type') {
           const text = String(decision.text || '').slice(0, 2000);
@@ -131,15 +136,17 @@ function createScreenAgent(deps) {
                      detail: 'Never type passwords.' };
           const r = await input.type(text);
           if (!r || !r.ok)
-            return { ok: false, error: 'type_failed', steps: step,
-              detail: (r && r.error) || 'محتاجة إذن Accessibility من الإعدادات' };
+            return { ok: false, error: (r && r.error) || 'type_failed', steps: step,
+              pane: r && r.pane,
+              detail: (r && (r.detail || r.error)) || 'محتاجة إذن Accessibility من الإعدادات' };
           history.push(`step ${step}: typed «${text.slice(0, 80)}»`);
         } else if (decision.action === 'key') {
           const combo = String(decision.combo || '').toLowerCase().trim();
           const r = await input.key(combo);
           if (!r || !r.ok)
-            return { ok: false, error: 'key_failed', steps: step, combo,
-              detail: (r && r.error) || 'محتاجة إذن Accessibility من الإعدادات' };
+            return { ok: false, error: (r && r.error) || 'key_failed', steps: step, combo,
+              pane: r && r.pane,
+              detail: (r && (r.detail || r.error)) || 'محتاجة إذن Accessibility من الإعدادات' };
           history.push(`step ${step}: key ${combo}`);
         } else if (decision.action === 'scroll') {
           const dir = decision.direction === 'up' ? 'up' : 'down';

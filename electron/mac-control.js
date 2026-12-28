@@ -29,6 +29,7 @@ function createMacControl(deps) {
     screenSize,     // ()=>{width,height}
     input,          // native CGEvent input (native-input.js) — verified
     permissions,    // ()=>({accessibility, screenRecording, microphone})
+    cuaPermissions, // async ()=>driver check_permissions (TCC identity truth)
     openPermission, // (which)=>void opens exact Settings pane
   } = deps;
 
@@ -178,7 +179,17 @@ function createMacControl(deps) {
       if (!screenAgent) return { ok: false, error: 'screen_agent_unavailable' };
       if (!a.api_key) return { ok: false, error: 'no_api_key',
         detail: 'محتاجة مفتاح Gemini في إعدادات التطبيق عشان تشوف الشاشة.' };
-      if (permissions) {
+      if (cuaPermissions) {
+        const cp = await cuaPermissions().catch(() => null);
+        if (cp && cp.ok && (!cp.accessibility || !cp.screenRecording)) {
+          if (openPermission) openPermission(cp.accessibility ? 'screen' : 'accessibility');
+          return { ok: false, error: 'permission_missing',
+            detail: 'التحكم مش واصل: Accessibility=' + cp.accessibility +
+              ' ScreenRecording=' + cp.screenRecording +
+              '، والهوية اللي الماك شايفها: ' + (cp.identity || '') +
+              ' (' + (cp.attribution || '') + '). فعّل الإذن لـ «Mohamed Voice Assistant» نفسه، ولو موجود شيله وارجع ضيفه، وبعدين «اختبار التحكم».' };
+        }
+      } else if (permissions) {
         const st = permissions();
         if (st && st.accessibility === false) {
           if (openPermission) openPermission('accessibility');

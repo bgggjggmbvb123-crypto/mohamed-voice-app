@@ -1,7 +1,7 @@
 {
   "name": "mohamed-voice-assistant",
-  "version": "2.2.0",
-  "description": "مساعد محمد الصوتي — Pipecat brain + her own Skydive-style Mac control",
+  "version": "2.3.0",
+  "description": "مساعد محمد الصوتي — Pipecat brain + Cua Driver embedded hands",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
@@ -9,7 +9,7 @@
     "android:add": "cap add android && node scripts/patch-android.js",
     "android:apk": "cd android && ./gradlew assembleDebug",
     "mac:build": "electron-builder --mac dmg zip",
-    "test": "node --test electron/mac-control.test.js electron/screen-agent.test.js electron/native-input.test.js"
+    "test": "node --test electron/mac-control.test.js electron/screen-agent.test.js electron/cua-driver.test.js"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",

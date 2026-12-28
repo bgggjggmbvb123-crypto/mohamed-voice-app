@@ -2,7 +2,7 @@ const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, gl
 const { createMacControl } = require('./mac-control');
 const { SelfUpdater } = require('./updater');
 const { createScreenAgent, VISION_PROMPT } = require('./screen-agent');
-const { createNativeInput } = require('./native-input');
+const { createCuaDriver } = require('./cua-driver');
 const crypto = require('crypto');
 const { execFile, execFileSync } = require('child_process');
 const path = require('path');
@@ -260,9 +260,10 @@ function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webConten
 /* «اختبار التحكم»: he SEES control work — cursor draws a small circle,
    then she types into a test field and we read the value back. */
 async function controlSelfTest(){
-  const input=getNativeInput();
+  const input=getCuaDriver();
   const st=await input.status();
   const perm=permissionsStatus();
+  const cuaPerm=(st&&st.permissions)||null;
   const b=screen.getPrimaryDisplay().bounds;
   const cx=0.5, cy=0.5, r=0.06;
   let moved=true;
@@ -298,7 +299,8 @@ async function controlSelfTest(){
     title:'اختبار التحكم',message:ok?'التحكم شغال':'التحكم لسه مش واصل',
     detail:detail+'\n\nAccessibility: '+(perm.accessibility?'مفعّل':'مش مفعّل')
       +' · Screen Recording: '+perm.screenRecording
-      +(st.ok?'':' · أداة التحكم الداخلية: مش موجودة'),
+      +(cuaPerm?'\nهوية الإذن اللي الماك شايفها: '+(cuaPerm.identity||'')+' ('+(cuaPerm.attribution||'')+')':'')
+      +(st.ok?'':' · أداة التحكم Cua Driver: '+(st.error||'مش شغالة')),
     buttons:ok?['تمام']:['افتح إعدادات Accessibility','تمام'],
     defaultId:0,cancelId:ok?0:1});
   if(!ok&&res.response===0)
@@ -379,21 +381,10 @@ const overlay={
    native input -> verify. No Freefall (Mohamed: too slow, she does
    it herself). Key comes from her page settings via IPC, local only,
    never logged or sent anywhere except Google's Gemini API. */
-async function captureScreen(){
-  try{
-    const bounds=screen.getPrimaryDisplay().bounds;
-    const scale=Math.min(1,1280/bounds.width);
-    const sources=await desktopCapturer.getSources({types:['screen'],
-      thumbnailSize:{width:Math.round(bounds.width*scale),height:Math.round(bounds.height*scale)}});
-    if(!sources.length||sources[0].thumbnail.isEmpty())
-      return {ok:false,error:'محتاجة إذن Screen Recording من الإعدادات'};
-    const jpg=sources[0].thumbnail.toJPEG(72);
-    return {ok:true,mime:'image/jpeg',base64:jpg.toString('base64'),
-      hash:crypto.createHash('sha1').update(jpg).digest('hex')};
-  }catch(e){ return {ok:false,error:'محتاجة إذن Screen Recording من الإعدادات'}; }
-}
+async function captureScreen(){ return getCuaDriver().capture(); }
 async function visionDecide({instruction,image,history,apiKey}){
   const prompt=VISION_PROMPT+'\n\nTask: '+instruction+
+    (image.tree?'\n\nAccessibility tree of the front window (prefer element_token clicks):\n'+image.tree:'')+
     (history&&history.length?'\n\nSteps already done:\n'+history.join('\n'):'')+
     '\n\nScreenshot of his screen now. Reply with ONE JSON action only.';
   const c=new AbortController();const t=setTimeout(()=>c.abort(),20000);
@@ -412,21 +403,24 @@ async function visionDecide({instruction,image,history,apiKey}){
     return parts.map(p=>p.text||'').join('');
   }finally{clearTimeout(t);}
 }
-/* Native CGEvent input via the bundled Swift helper (same bundle =
-   the Accessibility grant he gives the app covers it). Verified by
-   cursor readback; blocked input is reported, never silently looped. */
-let nativeInput=null;
-function getNativeInput(){
-  if(nativeInput) return nativeInput;
-  nativeInput=createNativeInput({app,
-    getBounds:()=>screen.getPrimaryDisplay().bounds});
-  return nativeInput;
+/* Cua Driver embedded hands: spawned directly from this app in
+   embedded mode, so TCC grants attach to Mohamed Voice Assistant
+   itself. Replaces the Swift helper whose identity macOS did not
+   cover with the app grant. */
+let cuaDriver=null;
+function getCuaDriver(){
+  if(cuaDriver) return cuaDriver;
+  const binaryPath=app.isPackaged
+    ? path.join(process.resourcesPath,'cua-driver')
+    : path.join(__dirname,'..','vendor','cua-driver');
+  cuaDriver=createCuaDriver({binaryPath});
+  return cuaDriver;
 }
 const agentInput={
-  click:(x,y)=>getNativeInput().click(x,y),
-  type:(text)=>getNativeInput().type(text),
-  key:(combo)=>getNativeInput().key(combo),
-  scroll:(direction,amount)=>getNativeInput().scroll(direction,amount),
+  click:(x,y,opts)=>getCuaDriver().click(x,y,opts),
+  type:(text)=>getCuaDriver().type(text),
+  key:(combo)=>getCuaDriver().key(combo),
+  scroll:(direction,amount)=>getCuaDriver().scroll(direction,amount),
 };
 let screenAgent=null;
 function getScreenAgent(){
@@ -456,8 +450,9 @@ function getMacControl(){
     },
     auditPath:path.join(app.getPath('userData'),'control-audit.log'),
     homeDir:process.env.HOME,
-    playMusic, musicControl, input:getNativeInput(),
+    playMusic, musicControl, input:getCuaDriver(),
     permissions:permissionsStatus,
+    cuaPermissions:()=>getCuaDriver().checkPermissions(),
     openPermission:(which)=>shell.openExternal(
       'x-apple.systempreferences:com.apple.preference.security?'+
       ({accessibility:'Privacy_Accessibility',screen:'Privacy_ScreenCapture'}[which]||'Privacy')),
@@ -489,7 +484,7 @@ function registerDeviceIpc(){
   ipcMain.handle('device:typeText', async (e,a)=>{
     const text=String((a&&a.text)||'').slice(0,2000);
     if(!text) return {ok:false,error:'empty text'};
-    const r=await getNativeInput().type(text);
+    const r=await getCuaDriver().type(text);
     return {ok:r.ok,error:r.ok?'':(r.detail||r.error),text};
   });
   ipcMain.handle('device:openApp', (e,a)=>openApp(a&&a.app,a&&a.query));
@@ -538,5 +533,5 @@ app.whenReady().then(() => {
   tray.on('click', () => { win.show(); win.focus(); win.webContents.send('device:wake'); });
   app.on('activate', () => { win.show(); });
 });
-app.on('before-quit', () => { quitting = true; restoreDuckSync(); try{globalShortcut.unregisterAll();}catch(e){} });
+app.on('before-quit', () => { quitting = true; try{if(cuaDriver)cuaDriver.stop();}catch(e){} restoreDuckSync(); try{globalShortcut.unregisterAll();}catch(e){} });
 app.on('window-all-closed', () => { /* stay in tray/background */ });

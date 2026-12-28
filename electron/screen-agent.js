@@ -13,6 +13,7 @@ const PASSWORD_LIKE = /(password|passwd|كلمة السر|الباسورد)/i;
 
 const VISION_PROMPT = `You are the eyes and hands of Mohamed's personal voice assistant on his Mac. You see a screenshot of his screen. Decide the SINGLE next action toward the task. Reply with ONLY one JSON object, no markdown:
 {"action":"click","x":<0-1000>,"y":<0-1000>,"label":"what you are clicking, short Arabic"}
+{"action":"click","element_token":"token from the accessibility tree when the target is listed there","label":"short Arabic"} — PREFER element_token over coordinates whenever the tree lists the target.
 {"action":"type","text":"text to type into the focused field"}
 {"action":"key","combo":"enter|cmd+s|tab|esc|cmd+l|..."}
 {"action":"scroll","direction":"down|up","amount":<1-10>}
@@ -122,7 +123,7 @@ function createScreenAgent(deps) {
           if (overlay) overlay.highlight(x, y, label);
           await sleep(380); /* ring lands first, Skydive feel */
           if (stopped) return { ok: false, stopped: true, error: 'stopped_by_mohamed', steps: step };
-          const r = await input.click(x, y);
+          const r = await input.click(x, y, { elementToken: decision.element_token || null });
           if (!r || !r.ok)
             return { ok: false, error: (r && r.error) || 'click_failed', steps: step,
               pane: r && r.pane,

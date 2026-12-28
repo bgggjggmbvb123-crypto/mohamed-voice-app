@@ -19,5 +19,9 @@ contextBridge.exposeInMainWorld('nativeDevice', {
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdate: (cb) => ipcRenderer.on('update:status', (e,info) => { try{cb(info);}catch(err){} }),
+  macAction: (action, args) => ipcRenderer.invoke('device:macAction', { action, args }),
+  stopControl: () => ipcRenderer.invoke('device:stopControl'),
+  permissions: () => ipcRenderer.invoke('device:permissions'),
+  openPermission: (which) => ipcRenderer.invoke('device:openPermission', { which }),
   onWake: (cb) => ipcRenderer.on('device:wake', () => { try{cb();}catch(e){} }),
 });

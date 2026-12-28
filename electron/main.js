@@ -1,4 +1,5 @@
-const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, globalShortcut, powerSaveBlocker, Notification, dialog } = require('electron');
+const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, globalShortcut, powerSaveBlocker, Notification, dialog, clipboard, screen, systemPreferences } = require('electron');
+const { createMacControl } = require('./mac-control');
 const { SelfUpdater } = require('./updater');
 const freefall = require('./freefall');
 const { execFile, execFileSync } = require('child_process');
@@ -19,28 +20,23 @@ function createWindow() {
 /* Instant updates: renderer (her brain/tools, ~245KB) loads from our
    Firebase hosting so prompt/feature fixes land in seconds with no app
    rebuild; bundled copy is the offline fallback. Only our own domain. */
-const RENDERER_URL='https://mohamed-voice-2026.web.app/app.html';
+const RENDERER_URL='https://pipecat.divmo.dpdns.org/';
 let rendererETag='';
 async function loadRenderer(){
   const local=path.join(__dirname,'..','www','index.html');
   try{
     const c=new AbortController();const t=setTimeout(()=>c.abort(),6000);
-    const r=await fetch(RENDERER_URL,{method:'HEAD',signal:c.signal,cache:'no-store'});
+    const r=await fetch(RENDERER_URL,{signal:c.signal,cache:'no-store'});
     clearTimeout(t);
-    if(r.ok){rendererETag=r.headers.get('etag')||'';await win.loadURL(RENDERER_URL+'?v='+Date.now());return}
+    if(r.ok){await win.loadURL(RENDERER_URL);return}
     throw new Error('remote '+r.status);
-  }catch(e){ try{await win.loadFile(local)}catch(_){} }
+  }catch(e){
+    /* Brain unreachable: honest retry page, never the old assistant. */
+    await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(
+      '<body style="background:#07090d;color:#f0e6cf;font-family:-apple-system;display:grid;place-items:center;height:100vh;margin:0;text-align:center"><div><h2>مش عارفة أوصل لعقلها على السيرفر</h2><p>اتأكد إن النت شغال ودوس تاني</p><button onclick="location.href=\''+RENDERER_URL+'\'" style="padding:12px 28px;border-radius:999px;font-size:16px">حاول تاني</button></div></body>')).catch(()=>{});
+  }
 }
-/* While hidden in tray, pick up a newer renderer without interrupting
-   a live conversation. */
-setInterval(async()=>{
-  if(!win||win.isDestroyed()||win.isVisible())return;
-  try{
-    const r=await fetch(RENDERER_URL,{method:'HEAD',cache:'no-store'});
-    const et=r.headers.get('etag')||'';
-    if(r.ok&&et&&rendererETag&&et!==rendererETag){rendererETag=et;win.loadURL(RENDERER_URL+'?v='+Date.now()).catch(()=>{})}
-  }catch(e){}
-},10*60*1000);
+/* Brain updates instantly from the server page itself; no reload loop. */
 
 /* ===== Direct local device control (no Muse middleman) ===== */
 const APPS = { 'Spotify':'Spotify','WhatsApp':'WhatsApp','Google Chrome':'Google Chrome','Chrome':'Google Chrome','VS Code':'Visual Studio Code','Visual Studio Code':'Visual Studio Code','Finder':'Finder','Music':'Music','Telegram':'Telegram','zoom.us':'zoom.us','Zoom':'zoom.us','Notes':'Notes','Calendar':'Calendar','Safari':'Safari','Firefox':'Firefox','Discord':'Discord','Slack':'Slack','Figma':'Figma','Microsoft Excel':'Microsoft Excel','Microsoft Word':'Microsoft Word','Microsoft PowerPoint':'Microsoft PowerPoint' };
@@ -205,7 +201,9 @@ function refreshTrayMenu(){
     {label:'افتح المساعد',click:()=>{win.show();win.focus();win.webContents.send('device:wake')}},
   ];
   if(updateReady) items.push({label:'ثبّت التحديث دلوقتي',click:()=>installUpdateNow()});
-  items.push({type:'separator'},{label:'اقفل خالص',click:()=>{quitting=true;app.quit()}});
+  items.push({label:'وقفي التحكم',click:()=>{getMacControl().execute('stop_control',{});}},
+    {label:'أذونات التحكم (Accessibility / Screen)',click:()=>shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')},
+    {type:'separator'},{label:'اقفل خالص',click:()=>{quitting=true;app.quit()}});
   tray.setContextMenu(Menu.buildFromTemplate(items));
 }
 function installUpdateNow(){
@@ -230,6 +228,64 @@ function setupAutoUpdate(){
   updater.cleanupBackup();
   setTimeout(()=>updater.check(),8000);
   setInterval(()=>updater.check(),60*60*1000);
+}
+/* ===== Skydive overlay: visible frame while she controls the Mac ===== */
+let overlayWin=null;
+function ensureOverlay(){
+  if(overlayWin&&!overlayWin.isDestroyed()) return overlayWin;
+  const {width,height}=screen.getPrimaryDisplay().bounds;
+  overlayWin=new BrowserWindow({x:0,y:0,width,height,transparent:true,frame:false,
+    alwaysOnTop:true,skipTaskbar:true,focusable:false,resizable:false,
+    webPreferences:{contextIsolation:true,nodeIntegration:false}});
+  overlayWin.setIgnoreMouseEvents(true);
+  overlayWin.setAlwaysOnTop(true,'screen-saver');
+  overlayWin.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(`<!doctype html><body style="margin:0;font-family:-apple-system">
+    <div id="frame" style="position:fixed;inset:6px;border:2px solid rgba(230,201,140,.85);border-radius:22px;box-shadow:inset 0 0 60px rgba(201,168,106,.18);display:none"></div>
+    <div id="label" style="position:fixed;top:18px;left:50%;transform:translateX(-50%);background:rgba(20,16,8,.78);color:#ffe9bd;border:1px solid rgba(230,201,140,.7);padding:8px 20px;border-radius:999px;font-size:15px;display:none;backdrop-filter:blur(10px)"></div>
+    <div id="ring" style="position:fixed;width:54px;height:54px;border:3px solid #9fd8e8;border-radius:999px;box-shadow:0 0 24px rgba(159,216,232,.8);display:none;transform:translate(-50%,-50%);transition:left .35s,top .35s"></div>
+    <script>
+      window.__show=(label)=>{document.getElementById('frame').style.display='block';
+        const l=document.getElementById('label');l.textContent=label;l.style.display='block';};
+      window.__hide=()=>{for(const id of['frame','label','ring'])document.getElementById(id).style.display='none';};
+      window.__highlight=(x,y,label)=>{window.__show(label||'هي بتتحكم في الشاشة… قول «وقفي» للإيقاف');
+        const r=document.getElementById('ring');r.style.display='block';
+        r.style.left=(x*100)+'vw';r.style.top=(y*100)+'vh';
+        setTimeout(()=>{r.style.display='none';},2600);};
+    </`+`/script></body>`));
+  return overlayWin;
+}
+const overlay={
+  show(label){ try{const w=ensureOverlay();w.showInactive();
+    w.webContents.executeJavaScript(`window.__show(${JSON.stringify(String(label||''))})`).catch(()=>{});}catch(e){} },
+  hide(){ try{if(overlayWin&&!overlayWin.isDestroyed())
+    overlayWin.webContents.executeJavaScript('window.__hide()').catch(()=>{});}catch(e){} },
+  highlight(x,y,label){ try{const w=ensureOverlay();w.showInactive();
+    w.webContents.executeJavaScript(`window.__highlight(${Number(x)||0},${Number(y)||0},${JSON.stringify(String(label||''))})`).catch(()=>{});}catch(e){} },
+};
+let macControl=null;
+function getMacControl(){
+  if(macControl) return macControl;
+  macControl=createMacControl({
+    run, osa, shell, clipboard, freefall, overlay,
+    confirm: async (message)=>{
+      const r=await dialog.showMessageBox(win,{type:'warning',title:'تأكيد منك',
+        message:'هي عايزة تعمل حاجة حساسة',detail:message,
+        buttons:['موافق، نفذي','لأ، وقفي'],defaultId:1,cancelId:1});
+      return r.response===0;
+    },
+    auditPath:path.join(app.getPath('userData'),'control-audit.log'),
+    homeDir:process.env.HOME,
+    playMusic, musicControl,
+    screenSize:()=>screen.getPrimaryDisplay().bounds,
+  });
+  return macControl;
+}
+function permissionsStatus(){
+  let accessibility=false,screenRec='unknown',mic='unknown';
+  try{accessibility=systemPreferences.isTrustedAccessibilityClient(false);}catch(e){}
+  try{screenRec=systemPreferences.getMediaAccessStatus('screen');}catch(e){}
+  try{mic=systemPreferences.getMediaAccessStatus('microphone');}catch(e){}
+  return {accessibility,screenRecording:screenRec,microphone:mic};
 }
 function registerDeviceIpc(){
   ipcMain.handle('update:check',async()=>{ if(!updater) return {ok:false,error:'dev build'}; return updater.check(); });
@@ -280,6 +336,15 @@ function registerDeviceIpc(){
     const r=await run('open',['-a','Google Chrome',url]);
     if(!r.ok) await shell.openExternal(url);
     return {ok:true,site};
+  });
+  ipcMain.handle('device:macAction', (e,a)=>getMacControl().execute(a&&a.action,a&&a.args));
+  ipcMain.handle('device:stopControl', ()=>getMacControl().execute('stop_control',{}));
+  ipcMain.handle('device:permissions', ()=>permissionsStatus());
+  ipcMain.handle('device:openPermission', async (e,a)=>{
+    const pane={accessibility:'Privacy_Accessibility',screen:'Privacy_ScreenCapture',
+      microphone:'Privacy_Microphone'}[a&&a.which]||'Privacy';
+    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?'+pane);
+    return {ok:true};
   });
   ipcMain.handle('device:openFile', async (e,a)=>{
     const target=String((a&&a.path)||'').replace(/^~/,process.env.HOME);

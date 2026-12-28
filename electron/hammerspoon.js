@@ -20,6 +20,18 @@ function luaModule(token) {
   return MARKER + '\n' +
 `local TOKEN = ${JSON.stringify(token)}
 local PORT = ${PORT}
+-- v2.5.3 ROOT CAUSE (live evidence twice on his Mac): ping ok, screenshot
+-- ok (226-231k chars), then move = ECONNREFUSED, even after quit/reopen.
+-- The server lived in a module-local that nothing referenced after
+-- require() returned, so Lua GC collected it — the huge screenshot
+-- allocation triggered collection, the listening socket closed, and
+-- every later request was refused. Fix: stop any previous global
+-- instance (reload: old one may still hold the port), and RETAIN the
+-- new server in a global so GC can never collect it.
+if _G.mohamedVoiceServer then
+  pcall(function() _G.mohamedVoiceServer:stop() end)
+  _G.mohamedVoiceServer = nil
+end
 local server = hs.httpserver.new(false, false)
 local function reply(tbl, code)
   return hs.json.encode(tbl), code or 200, {["Content-Type"] = "application/json"}
@@ -88,20 +100,37 @@ local function shotOne(screen, w)
   if not img then return nil, "snapshot رجع فاضي" end
   local tw = math.min(w, math.floor(frame.w))
   local th = math.max(1, math.floor(frame.h * tw / frame.w))
-  local okBmp, bmp = pcall(function()
-    return img:bitmapRepresentation({w = tw, h = th}) end)
-  if okBmp and bmp then img = bmp
-  else img = img:setSize({w = tw, h = th}) end
-  local url = img:encodeAsURLString(false, "JPEG")
-  if not url then return nil, "encode رجع فاضي" end
-  local comma = url:find(",", 1, true)
-  local b64 = comma and url:sub(comma + 1) or ""
-  b64 = b64:gsub("%s", "")
+  local function encodeAt(cw)
+    local ch = math.max(1, math.floor(frame.h * cw / frame.w))
+    local im = img
+    local okBmp, bmp = pcall(function()
+      return im:bitmapRepresentation({w = cw, h = ch}) end)
+    if okBmp and bmp then im = bmp
+    else im = im:setSize({w = cw, h = ch}) end
+    local url = im:encodeAsURLString(false, "JPEG")
+    if not url then return nil end
+    local comma = url:find(",", 1, true)
+    local b = comma and url:sub(comma + 1) or ""
+    return (b:gsub("%s", ""))
+  end
+  local b64 = encodeAt(tw)
+  if not b64 then return nil, "encode رجع فاضي" end
+  -- v2.5.3: cap response size. A 640px detailed JPEG still returned
+  -- 226-231k base64 chars live; halve until under ~120k so the serial
+  -- httpserver never chokes on one huge body.
+  local cw = tw
+  while #b64 > 120000 and cw > 320 do
+    cw = math.floor(cw / 2)
+    local smaller = encodeAt(cw)
+    if not smaller or #smaller == 0 then break end
+    b64 = smaller
+  end
   if #b64 == 0 then return nil, "base64 فاضي" end
   return {base64 = b64, frame = frame}
 end
 actions.screenshot = function(a)
-  local w = tonumber(a.width) or 1280
+  -- v2.5.3: default 640 (test/preflight), hard cap 1280 for agent loop.
+  local w = math.max(320, math.min(1280, tonumber(a.width) or 640))
   local screens, seen = {}, {}
   local function add(s)
     if not s then return end
@@ -218,7 +247,27 @@ server:setCallback(function(method, path_, headers, body)
     detail = tostring(res)}, 500) end
   return reply(res, 200)
 end)
-server:start()
+-- v2.5.3: retain globally (GC must never collect the listener) and
+-- retry start if the port is still bound by the previous instance
+-- during a config reload.
+_G.mohamedVoiceServer = server
+local startTries = 0
+local function startServer()
+  startTries = startTries + 1
+  local okStart, errStart = pcall(function() server:start() end)
+  local running = false
+  pcall(function() running = server:isRunning() end)
+  if okStart and running then
+    print("[mohamed-voice] bridge listening on localhost:" .. PORT)
+    return
+  end
+  print("[mohamed-voice] bridge start try " .. startTries ..
+    " failed: " .. tostring(errStart) .. " running=" .. tostring(running))
+  if startTries < 10 then
+    _G.mohamedVoiceStartTimer = hs.timer.doAfter(0.5, startServer)
+  end
+end
+startServer()
 `;
 }
 
@@ -355,8 +404,11 @@ function createHammerspoonBridge(deps) {
           : 'التحكم جاهز: Hammerspoon واصل، Accessibility شغال، وتصوير الشاشة شغال.' };
     },
     async checkPermissions() { return this.preflight(); },
-    async capture() {
-      const r = await call('screenshot', { width: 1280 }, 20000);
+    async capture(width) {
+      /* v2.5.3: agent loop default 1024, hard cap 1280 — never the
+         huge bodies that wedged/killed the bridge after screenshot. */
+      const w = Math.max(320, Math.min(1280, width || 1024));
+      const r = await call('screenshot', { width: w }, 20000);
       if (!r.ok || !r.base64)
         return { ok: false, error: r.error || 'screenshot_failed',
           detail: r.detail || 'Hammerspoon مش قادر يصور الشاشة: فعّل له Screen Recording من «تجهيز التحكم».' };
@@ -366,11 +418,19 @@ function createHammerspoonBridge(deps) {
     },
     async move(x, y) {
       const p = toPx(x, y);
+      /* v2.5.3: ECONNREFUSED right after screenshot = bridge restart/
+         reload window. 5 attempts over ~4s of backoff before naming
+         the exact transport failure. */
       let r = await call('move', p, 8000);
-      for (let i = 0; i < 2 && r.error === 'bridge_transport'; i++) {
-        await new Promise(res => setTimeout(res, 500));
+      const delays = [400, 800, 1200, 1600];
+      let attempts = 1;
+      for (const d of delays) {
+        if (r.error !== 'bridge_transport') break;
+        await new Promise(res => setTimeout(res, d));
         r = await call('move', p, 8000);
+        attempts++;
       }
+      r.attempts = attempts;
       if (!r.ok && !r.detail)
         r.detail = `تحريك المؤشر لـ(${p.x},${p.y}) فشل: ${r.error || 'من غير سبب'}`;
       return r;

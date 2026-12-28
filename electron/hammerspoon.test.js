@@ -174,3 +174,47 @@ test('move retries transport failure then succeeds', async () => {
   const r = await b.move(0.5, 0.5);
   assert.ok(r.ok); assert.strictEqual(n, 3);
 });
+
+/* v2.5.3 regression: bridge died after huge screenshot, move ECONNREFUSED */
+test('lua server retained in global, old instance stopped, start retried', () => {
+  const lua = luaModule('abc123');
+  assert.match(lua, /_G\.mohamedVoiceServer = server/);
+  assert.match(lua, /_G\.mohamedVoiceServer:stop\(\)/);
+  assert.match(lua, /startServer\(\)/);
+  assert.match(lua, /hs\.timer\.doAfter\(0\.5, startServer\)/);
+  assert.match(lua, /server:isRunning\(\)/);
+});
+test('lua screenshot default 640 capped 1280, body capped ~120k', () => {
+  const lua = luaModule('abc123');
+  assert.match(lua, /math\.min\(1280, tonumber\(a\.width\) or 640\)/);
+  assert.match(lua, /#b64 > 120000/);
+});
+test('capture defaults 1024 and caps requested width at 1280', async () => {
+  const widths = [];
+  const b = createHammerspoonBridge({ homeDir: tmp(), userDataDir: tmp(), installed: true,
+    fetch: async (u, o) => { widths.push(JSON.parse(o.body).args.width);
+      return { json: async () => ({ ok: true, base64: 'x'.repeat(9000) }) }; } });
+  await b.capture(); await b.capture(4000); await b.capture(640);
+  assert.deepStrictEqual(widths, [1024, 1280, 640]);
+});
+test('move survives ECONNREFUSED window: succeeds on 5th attempt', async () => {
+  let n = 0;
+  const b = createHammerspoonBridge({ homeDir: tmp(), userDataDir: tmp(),
+    screenSize: () => ({ x: 0, y: 0, width: 1000, height: 500 }),
+    fetch: async () => { n++; if (n < 5) { const e = new Error('fetch failed');
+        e.cause = { code: 'ECONNREFUSED' }; throw e; }
+      return { json: async () => ({ ok: true, cursor: { x: 500, y: 250 } }) }; } });
+  const r = await b.move(0.5, 0.5);
+  assert.ok(r.ok); assert.strictEqual(n, 5); assert.strictEqual(r.attempts, 5);
+});
+test('move still names ECONNREFUSED exactly after all retries', async () => {
+  let n = 0;
+  const b = createHammerspoonBridge({ homeDir: tmp(), userDataDir: tmp(),
+    screenSize: () => ({ x: 0, y: 0, width: 1000, height: 500 }),
+    fetch: async () => { n++; const e = new Error('fetch failed');
+      e.cause = { code: 'ECONNREFUSED' }; throw e; } });
+  const r = await b.move(0.5, 0.5);
+  assert.strictEqual(r.ok, false); assert.strictEqual(n, 5);
+  assert.match(r.detail, /طلب move ما وصلش Hammerspoon \(ECONNREFUSED\)/);
+  assert.doesNotMatch(r.detail, /إذن|مش مفعّل/);
+});

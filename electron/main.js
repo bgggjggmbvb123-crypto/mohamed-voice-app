@@ -8,7 +8,7 @@ let win, tray, quitting = false, updateReady=false;
 let updater=null;
 function createWindow() {
   win = new BrowserWindow({
-    width: 900, height: 900, backgroundColor: '#070a12', title: 'مساعد محمد الصوتي',
+    width: 900, height: 900, backgroundColor: '#f4eee5', title: 'مساعد محمد الصوتي',
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   });
   loadRenderer();
@@ -33,7 +33,7 @@ async function loadRenderer(){
   }catch(e){
     /* Brain unreachable: honest retry page, never the old assistant. */
     await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(
-      '<body style="background:#07090d;color:#f0e6cf;font-family:-apple-system;display:grid;place-items:center;height:100vh;margin:0;text-align:center"><div><h2>مش عارفة أوصل لعقلها على السيرفر</h2><p>اتأكد إن النت شغال ودوس تاني</p><button onclick="location.href=\''+RENDERER_URL+'\'" style="padding:12px 28px;border-radius:999px;font-size:16px">حاول تاني</button></div></body>')).catch(()=>{});
+      '<body style="background:#f4eee5;color:#1a1510;font-family:-apple-system;display:grid;place-items:center;height:100vh;margin:0;text-align:center"><div><h2>مش عارفة أوصل لعقلها على السيرفر</h2><p>اتأكد إن النت شغال ودوس تاني</p><button onclick="location.href=\''+RENDERER_URL+'\'" style="padding:12px 28px;border-radius:999px;font-size:16px;background:#17120d;color:#f7ead2;border:0;cursor:pointer">حاول تاني</button></div></body>')).catch(()=>{});
   }
 }
 /* Brain updates instantly from the server page itself; no reload loop. */

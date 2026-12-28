@@ -33,9 +33,24 @@ local function frontInfo()
   local win = app and app:focusedWindow()
   return {app = app and app:name() or "", window = win and win:title() or ""}
 end
+-- v2.5.2: canonical setter hs.mouse.setAbsolutePosition(point) first,
+-- absolutePosition(point) fallback; both pcall'd, errors surfaced exact.
+local function moveMouse(x, y)
+  local pt = {x = x, y = y}
+  local errs = {}
+  if hs.mouse.setAbsolutePosition then
+    local ok, err = pcall(hs.mouse.setAbsolutePosition, pt)
+    if ok then return true, "setAbsolutePosition" end
+    errs[#errs + 1] = "setAbsolutePosition: " .. tostring(err)
+  end
+  local ok2, err2 = pcall(hs.mouse.absolutePosition, pt)
+  if ok2 then return true, "absolutePosition" end
+  errs[#errs + 1] = "absolutePosition: " .. tostring(err2)
+  return false, table.concat(errs, "؛ ")
+end
 local function clickAt(x, y, button, count)
   local pt = {x = x, y = y}
-  hs.mouse.absolutePosition(pt)
+  moveMouse(x, y)
   hs.timer.usleep(60000)
   local downT = button == "right" and hs.eventtap.event.types.rightMouseDown
     or hs.eventtap.event.types.leftMouseDown
@@ -132,21 +147,24 @@ end
 actions.move = function(a)
   -- Retry with a settle delay: a single 50ms readback right after a heavy
   -- screenshot request failed the leg even though Accessibility was real.
-  local c = cursor()
+  local c, lastErr = cursor(), ""
   for attempt = 1, 3 do
-    hs.mouse.absolutePosition({x = a.x, y = a.y})
+    local okMove, how = moveMouse(a.x, a.y)
+    if not okMove then lastErr = how end
     hs.timer.usleep(120000)
     c = cursor()
     if math.abs(c.x - a.x) < 8 and math.abs(c.y - a.y) < 8 then
       return {ok = true, cursor = c, target = {x = a.x, y = a.y},
-        attempts = attempt, verified = true}
+        attempts = attempt, verified = true, method = how}
     end
   end
-  return {ok = false, cursor = c, target = {x = a.x, y = a.y},
-    attempts = 3, verified = true,
+  return {ok = false, error = "cursor_not_moved", cursor = c,
+    target = {x = a.x, y = a.y}, attempts = 3, verified = true,
     detail = "المؤشر ما وصلش للنقطة المطلوبة: طلبنا (" ..
       tostring(a.x) .. "," .. tostring(a.y) .. ") وهو عند (" ..
-      tostring(math.floor(c.x)) .. "," .. tostring(math.floor(c.y)) .. ")"}
+      tostring(math.floor(c.x)) .. "," .. tostring(math.floor(c.y)) .. ")" ..
+      (lastErr ~= "" and (" — غلط Lua: " .. lastErr) or
+        " — من غير غلط Lua، يعني التحريك اتنفذ والمؤشر ما استجابش")}
 end
 actions.click = function(a)
   local c = clickAt(a.x, a.y, a.button or "left", a.count or 1)
@@ -156,13 +174,13 @@ end
 actions.drag = function(a)
   local from = {x = a.x, y = a.y}
   local to = {x = a.x2, y = a.y2}
-  hs.mouse.absolutePosition(from)
+  moveMouse(from.x, from.y)
   hs.timer.usleep(60000)
   hs.eventtap.event.newMouseEvent(hs.eventtap.event.types.leftMouseDown, from):post()
   for i = 1, 12 do
     local p = {x = from.x + (to.x - from.x) * i / 12,
                y = from.y + (to.y - from.y) * i / 12}
-    hs.mouse.absolutePosition(p)
+    moveMouse(p.x, p.y)
     hs.eventtap.event.newMouseEvent(hs.eventtap.event.types.leftMouseDragged, p):post()
     hs.timer.usleep(30000)
   end
@@ -260,8 +278,15 @@ function createHammerspoonBridge(deps) {
       if (!j) return { ok: false, error: 'bridge_bad_reply', status: r.status };
       return j;
     } catch (e) {
-      return { ok: false, error: 'hammerspoon_not_running',
-        detail: 'Hammerspoon مش شغال أو إعداد التحكم مش متثبت. دوس «تجهيز التحكم» من أيقونة التطبيق فوق.' };
+      /* v2.5.2: exact transport reason, never generic "مش شغال" — the
+         screenshot leg had just succeeded over this same bridge while
+         move failed with that generic line, hiding the real cause. */
+      const cause = (e && e.cause && (e.cause.code || e.cause.message)) ||
+        (e && e.name === 'AbortError' ? 'timeout' : (e && e.message) || String(e));
+      return { ok: false, error: 'bridge_transport', action,
+        detail: `طلب ${action} ما وصلش Hammerspoon (${cause})` +
+          (cause === 'timeout' ? ` بعد ${(timeoutMs || 15000) / 1000} ثانية` : '') +
+          '. لو التصوير اشتغل قبلها يبقى Hammerspoon شغال، ابعتلنا النص ده.' };
     } finally { clearTimeout(t); }
   }
   function toPx(x, y) {
@@ -339,7 +364,17 @@ function createHammerspoonBridge(deps) {
       return { ok: true, base64: r.base64, mime: r.mime || 'image/png', hash,
                tree: r.front ? `Front app: ${r.front.app} — ${r.front.window}` : '' };
     },
-    async move(x, y) { const p = toPx(x, y); return call('move', p); },
+    async move(x, y) {
+      const p = toPx(x, y);
+      let r = await call('move', p, 8000);
+      for (let i = 0; i < 2 && r.error === 'bridge_transport'; i++) {
+        await new Promise(res => setTimeout(res, 500));
+        r = await call('move', p, 8000);
+      }
+      if (!r.ok && !r.detail)
+        r.detail = `تحريك المؤشر لـ(${p.x},${p.y}) فشل: ${r.error || 'من غير سبب'}`;
+      return r;
+    },
     async click(x, y, opts) {
       const p = toPx(x, y);
       return call('click', { ...p, button: (opts && opts.button) || 'left',

@@ -52,7 +52,7 @@ test('not running = honest Arabic blocker, never silent ok', async () => {
     fetch: async () => { throw new Error('ECONNREFUSED'); } });
   const r = await b.type('يا هلا يا محمد');
   assert.strictEqual(r.ok, false);
-  assert.match(r.detail, /تجهيز التحكم/);
+  assert.match(r.detail, /ECONNREFUSED|طلب type/);
 });
 
 test('key combos map to Hammerspoon mods/keys', async () => {
@@ -146,4 +146,31 @@ test('preflight tiny image reports byte count and screen diag', async () => {
   assert.strictEqual(pf.screenRecording, false);
   assert.match(pf.shotDetail, /900 حرف/);
   assert.match(pf.shotDetail, /SideScreen 1024×768/);
+});
+
+/* v2.5.2 regression: screenshot ok, move leg generic «مش شغال» */
+test('lua move uses canonical setter with fallback + exact lua error', () => {
+  const lua = luaModule('abc123');
+  assert.match(lua, /hs\.mouse\.setAbsolutePosition/);
+  assert.match(lua, /غلط Lua/);
+  assert.match(lua, /cursor_not_moved/);
+});
+test('transport failure names action + cause, never generic', async () => {
+  const b = createHammerspoonBridge({ homeDir: tmp(), userDataDir: tmp(),
+    fetch: async () => { const e = new Error('fetch failed');
+      e.cause = { code: 'ECONNRESET' }; throw e; } });
+  const r = await b.type('يا هلا');
+  assert.strictEqual(r.error, 'bridge_transport');
+  assert.match(r.detail, /طلب type ما وصلش/);
+  assert.match(r.detail, /ECONNRESET/);
+  assert.doesNotMatch(r.detail, /مش شغال أو إعداد التحكم مش متثبت/);
+});
+test('move retries transport failure then succeeds', async () => {
+  let n = 0;
+  const b = createHammerspoonBridge({ homeDir: tmp(), userDataDir: tmp(),
+    screenSize: () => ({ x: 0, y: 0, width: 1000, height: 500 }),
+    fetch: async () => { n++; if (n < 3) throw new Error('ECONNRESET');
+      return { json: async () => ({ ok: true, cursor: { x: 500, y: 250 } }) }; } });
+  const r = await b.move(0.5, 0.5);
+  assert.ok(r.ok); assert.strictEqual(n, 3);
 });

@@ -277,18 +277,21 @@ async function controlSelfTest(){
   leg('إذن Accessibility واصل فعليًا', pf.accessibility,
       pf.accessibility?'':'الإذن مش واصل حتى لو الزرار شكله مفعّل');
   leg('تصوير الشاشة شغال (Screen Recording)', pf.screenRecording,
-      pf.screenRecording?'':'هي مش شايفة الشاشة');
+      pf.screenRecording?('من شاشة '+(pf.screenName||'')+'، '+pf.shotBytes+' حرف')
+        :(pf.shotDetail||'هي مش شايفة الشاشة'));
   let moved=false, clicked=false, typed=false, typedValue='';
   if(pf.bridge){
     const b=screen.getPrimaryDisplay().bounds;
     moved=true;
+    let moveNote='';
     for(let i=0;i<=12;i++){
       const a=(i/12)*Math.PI*2;
       const res=await input.move(0.5+Math.cos(a)*0.06, 0.5+Math.sin(a)*0.06*(b.width/b.height));
-      if(!res.ok){ moved=false; break; }
+      if(!res.ok){ moved=false;
+        moveNote=res.detail||res.error||'المؤشر ما اتحركش'; break; }
       await new Promise(r=>setTimeout(r,60));
     }
-    leg('المؤشر بيتحرك قدامك', moved);
+    leg('المؤشر بيتحرك قدامك', moved, moveNote);
     if(moved){
       const tw=new BrowserWindow({width:420,height:200,title:'اختبار التحكم',
         webPreferences:{contextIsolation:true,nodeIntegration:false}});

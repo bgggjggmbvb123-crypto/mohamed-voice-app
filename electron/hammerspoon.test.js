@@ -99,7 +99,7 @@ test('preflight: tiny screenshot is not Screen Recording proof', async () => {
   const pf = await b.preflight();
   assert.strictEqual(pf.ok, false);
   assert.strictEqual(pf.missing, 'screen');
-  assert.match(pf.detail, /Screen Recording/);
+  assert.match(pf.detail, /Screen & System Audio Recording/);
 });
 test('preflight: all legs real = ok', async () => {
   const b = bridgeWith(req => req.action === 'ping'
@@ -108,4 +108,42 @@ test('preflight: all legs real = ok', async () => {
   const pf = await b.preflight();
   assert.strictEqual(pf.ok, true);
   assert.strictEqual(pf.missing, null);
+});
+
+/* v2.5.1 regression: permission ON but screenshot leg failed (SideScreen) */
+test('lua screenshot tries every screen, JPEG, diagnostics', () => {
+  const lua = luaModule('abc123');
+  assert.match(lua, /primaryScreen\(\)/);
+  assert.match(lua, /allScreens\(\)/);
+  assert.match(lua, /bitmapRepresentation/);
+  assert.match(lua, /encodeAsURLString\(false, "JPEG"\)/);
+  assert.match(lua, /screens = diag/);
+  assert.doesNotMatch(lua, /local screen = hs\.screen\.mainScreen\(\)\n  local img/);
+});
+test('lua move retries and reports target vs cursor', () => {
+  const lua = luaModule('abc123');
+  assert.match(lua, /for attempt = 1, 3/);
+  assert.match(lua, /المؤشر ما وصلش/);
+});
+test('preflight surfaces exact lua screenshot error, not permission claim', async () => {
+  const b = bridgeWith(req => req.action === 'ping'
+    ? { ok: true, accessibility: true }
+    : { ok: false, error: 'screenshot_failed',
+        detail: 'تصوير الشاشة فشل على كل الشاشات (SideScreen: snapshot رجع فاضي)',
+        screens: [{ name: 'SideScreen', bytes: 0, error: 'snapshot رجع فاضي' }] });
+  const pf = await b.preflight();
+  assert.strictEqual(pf.missing, 'screen');
+  assert.match(pf.shotDetail, /SideScreen/);
+  assert.match(pf.detail, /السبب بالظبط/);
+  assert.match(pf.detail, /ما تعيدش الإذن/);
+});
+test('preflight tiny image reports byte count and screen diag', async () => {
+  const b = bridgeWith(req => req.action === 'ping'
+    ? { ok: true, accessibility: true }
+    : { ok: true, base64: 'x'.repeat(900), screenName: 'SideScreen',
+        screens: [{ name: 'SideScreen', w: 1024, h: 768, bytes: 900 }] });
+  const pf = await b.preflight();
+  assert.strictEqual(pf.screenRecording, false);
+  assert.match(pf.shotDetail, /900 حرف/);
+  assert.match(pf.shotDetail, /SideScreen 1024×768/);
 });

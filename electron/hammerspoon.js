@@ -59,26 +59,94 @@ actions.ping = function(a)
     cursor = cursor(), front = frontInfo()}
 end
 actions.status = actions.ping
-actions.screenshot = function(a)
-  local screen = hs.screen.mainScreen()
-  local img = screen:snapshot()
-  if not img then return {ok = false, error = "screenshot_failed",
-    detail = "Hammerspoon مش قادر يصور الشاشة: فعّل له Screen Recording"} end
+-- v2.5.1: permission was ON (verified toggle=1.0) yet the screenshot leg
+-- failed. Old code shot ONLY hs.screen.mainScreen() — with a Sidecar/
+-- SideScreen display that can be the iPad screen (black/tiny/nil) — and
+-- PNG-encoded a full Retina bitmap, slow enough to wedge the serial
+-- httpserver queue so the cursor-move leg behind it failed too. Now:
+-- try EVERY screen (primary first), render a real bitmap at target size,
+-- JPEG-encode (small+fast), pick the largest result, and report exact
+-- per-screen diagnostics instead of blaming the permission.
+local function shotOne(screen, w)
   local frame = screen:fullFrame()
+  local img = screen:snapshot()
+  if not img then return nil, "snapshot رجع فاضي" end
+  local tw = math.min(w, math.floor(frame.w))
+  local th = math.max(1, math.floor(frame.h * tw / frame.w))
+  local okBmp, bmp = pcall(function()
+    return img:bitmapRepresentation({w = tw, h = th}) end)
+  if okBmp and bmp then img = bmp
+  else img = img:setSize({w = tw, h = th}) end
+  local url = img:encodeAsURLString(false, "JPEG")
+  if not url then return nil, "encode رجع فاضي" end
+  local comma = url:find(",", 1, true)
+  local b64 = comma and url:sub(comma + 1) or ""
+  b64 = b64:gsub("%s", "")
+  if #b64 == 0 then return nil, "base64 فاضي" end
+  return {base64 = b64, frame = frame}
+end
+actions.screenshot = function(a)
   local w = tonumber(a.width) or 1280
-  if frame.w > w then img = img:setSize({w = w, h = math.floor(frame.h * w / frame.w)}) end
-  local url = img:encodeAsURLString()
-  local b64 = url:match("base64,(.+)$") or ""
-  return {ok = true, base64 = b64, mime = "image/png",
+  local screens, seen = {}, {}
+  local function add(s)
+    if not s then return end
+    local okId, id = pcall(function() return s:id() end)
+    local key = okId and tostring(id) or tostring(s)
+    if seen[key] then return end
+    seen[key] = true
+    screens[#screens + 1] = s
+  end
+  add(hs.screen.primaryScreen())
+  add(hs.screen.mainScreen())
+  for _, s in ipairs(hs.screen.allScreens() or {}) do add(s) end
+  local best, diag = nil, {}
+  for _, s in ipairs(screens) do
+    local okName, name = pcall(function() return s:name() end)
+    name = (okName and name) or "شاشة"
+    local ok, res, err = pcall(shotOne, s, w)
+    if ok and res then
+      diag[#diag + 1] = {name = name, w = math.floor(res.frame.w),
+        h = math.floor(res.frame.h), bytes = #res.base64}
+      if not best or #res.base64 > #best.base64 then
+        best = res; best.name = name end
+    else
+      diag[#diag + 1] = {name = name, bytes = 0,
+        error = tostring(ok and err or res)}
+    end
+  end
+  if not best then
+    local parts = {}
+    for _, d in ipairs(diag) do
+      parts[#parts + 1] = d.name .. ": " .. (d.error or "فاضي") end
+    return {ok = false, error = "screenshot_failed", screens = diag,
+      detail = "تصوير الشاشة فشل على كل الشاشات (" ..
+        table.concat(parts, "؛ ") ..
+        "). ده مش بالضرورة إذن: لو Hammerspoon مفعّل في Screen Recording يبقى العطل في التصوير نفسه."}
+  end
+  local frame = best.frame
+  return {ok = true, base64 = best.base64, mime = "image/jpeg",
+    screens = diag, screenName = best.name,
     screen = {x = frame.x, y = frame.y, w = frame.w, h = frame.h},
     accessibility = hs.accessibilityState(), front = frontInfo()}
 end
 actions.move = function(a)
-  hs.mouse.absolutePosition({x = a.x, y = a.y})
-  hs.timer.usleep(50000)
+  -- Retry with a settle delay: a single 50ms readback right after a heavy
+  -- screenshot request failed the leg even though Accessibility was real.
   local c = cursor()
-  return {ok = math.abs(c.x - a.x) < 3 and math.abs(c.y - a.y) < 3,
-    cursor = c, verified = true}
+  for attempt = 1, 3 do
+    hs.mouse.absolutePosition({x = a.x, y = a.y})
+    hs.timer.usleep(120000)
+    c = cursor()
+    if math.abs(c.x - a.x) < 8 and math.abs(c.y - a.y) < 8 then
+      return {ok = true, cursor = c, target = {x = a.x, y = a.y},
+        attempts = attempt, verified = true}
+    end
+  end
+  return {ok = false, cursor = c, target = {x = a.x, y = a.y},
+    attempts = 3, verified = true,
+    detail = "المؤشر ما وصلش للنقطة المطلوبة: طلبنا (" ..
+      tostring(a.x) .. "," .. tostring(a.y) .. ") وهو عند (" ..
+      tostring(math.floor(c.x)) .. "," .. tostring(math.floor(c.y)) .. ")"}
 end
 actions.click = function(a)
   local c = clickAt(a.x, a.y, a.button or "left", a.count or 1)
@@ -228,21 +296,37 @@ function createHammerspoonBridge(deps) {
         identity: 'Hammerspoon', missing: 'bridge',
         pane: null,
         detail: st.detail || 'Hammerspoon مش شغال. دوس «تجهيز التحكم».' };
-      const shot = await call('screenshot', { width: 640 }, 10000);
+      const shot = await call('screenshot', { width: 640 }, 20000);
       const shotBytes = shot && shot.base64 ? shot.base64.length : 0;
       const screenRecording = !!(shot && shot.ok && shotBytes > 4000);
       const accessibility = !!st.accessibility;
       const missing = !accessibility ? 'accessibility'
         : (!screenRecording ? 'screen' : null);
+      /* v2.5.1: never claim "permission missing" when the toggle may be
+         ON — carry the exact Lua/screen diagnostics to the dialog. */
+      const screens = (shot && shot.screens) || null;
+      const diagText = screens
+        ? screens.map(s => `${s.name} ${s.w || '?'}×${s.h || '?'}: ` +
+            (s.error ? s.error : s.bytes + ' حرف')).join('؛ ')
+        : '';
+      const shotDetail = screenRecording ? ''
+        : ((shot && shot.detail) ||
+           (shot && shot.ok
+             ? `الصورة رجعت صغيرة (${shotBytes} حرف) فمش دليل إنها شايفة الشاشة.`
+             : 'تصوير الشاشة فشل من غير تفاصيل.')) +
+          (diagText ? ` [${diagText}]` : '');
       return { ok: !missing, installed: true, bridge: true,
         accessibility, screenRecording, shotBytes,
+        shotError: (shot && shot.error) || null, shotDetail, screens,
+        screenName: (shot && shot.screenName) || null,
         identity: 'Hammerspoon', missing,
         pane: missing,
         staleGrant: !accessibility && screenRecording,
         detail: missing === 'accessibility'
           ? 'إذن Accessibility مش واصل لـ Hammerspoon فعليًا (حتى لو الزرار شكله مفعّل، الإذن ممكن يكون قديم). دوس «تجهيز التحكم» وهنمشي معاك: نقفل Hammerspoon خالص، تطفي الإذن وتشغله، ونعيد الاختبار.'
           : missing === 'screen'
-          ? 'إذن Screen Recording مش واصل لـ Hammerspoon، فهي مش شايفة الشاشة أصلًا. فعّل Hammerspoon في Screen & System Audio Recording وبعدين «اختبار التحكم».'
+          ? 'هي مش شايفة الشاشة. السبب بالظبط: ' + shotDetail +
+            ' لو Hammerspoon مفعّل أصلًا في Screen & System Audio Recording ما تعيدش الإذن، ابعتلنا النص ده.'
           : 'التحكم جاهز: Hammerspoon واصل، Accessibility شغال، وتصوير الشاشة شغال.' };
     },
     async checkPermissions() { return this.preflight(); },

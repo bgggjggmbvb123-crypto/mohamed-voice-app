@@ -2,3 +2,5 @@ Cua Driver (trycua/cua) v0.87.0 is bundled as the control hands.
 Licensed under the MIT License. Copyright (c) Cua AI, Inc.
 Source: https://github.com/trycua/cua (libs/cua-driver)
 No AGPL perception extension is included. Telemetry is disabled.
+
+Build trigger: macOS runner queue retry 2026-12-28.

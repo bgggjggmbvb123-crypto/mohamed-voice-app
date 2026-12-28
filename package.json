@@ -1,7 +1,7 @@
 {
   "name": "mohamed-voice-assistant",
   "version": "2.5.0",
-  "description": "مساعد محمد الصوتي — Pipecat brain + Hammerspoon stable hands (v2.5 radical control fix)",
+  "description": "مساعد محمد الصوتي — Pipecat brain + Hammerspoon stable hands (v2.5 radical control fix) — build retry",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

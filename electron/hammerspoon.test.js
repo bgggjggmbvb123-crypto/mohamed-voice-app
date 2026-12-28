@@ -74,3 +74,38 @@ test('deterministic intercept: his phrasings route to control, chat does not', (
   for (const s of ['ازيك عاملة ايه', 'شغلي أغنية هادية على مزاجك', 'فاكرة انا بحب ايه'])
     assert.ok(!isScreenCommand(s), s);
 });
+
+/* v2.5.0 regression: preflight names the exact missing leg */
+function bridgeWith(handler) {
+  return createHammerspoonBridge({ homeDir: tmp(), userDataDir: tmp(), installed: true,
+    fetch: async (u, o) => ({ json: async () => handler(JSON.parse(o.body)) }) });
+}
+test('preflight: accessibility false = stale grant named, pane=accessibility', async () => {
+  const b = bridgeWith(req => req.action === 'ping'
+    ? { ok: true, accessibility: false }
+    : { ok: true, base64: 'x'.repeat(9000) });
+  // hammerspoonInstalled checks /Applications; stub via status path:
+  const pf = await b.preflight();
+  assert.strictEqual(pf.ok, false);
+  assert.strictEqual(pf.missing, 'accessibility');
+  assert.strictEqual(pf.pane, 'accessibility');
+  assert.strictEqual(pf.staleGrant, true);
+  assert.match(pf.detail, /Accessibility/);
+});
+test('preflight: tiny screenshot is not Screen Recording proof', async () => {
+  const b = bridgeWith(req => req.action === 'ping'
+    ? { ok: true, accessibility: true }
+    : { ok: true, base64: 'tiny' });
+  const pf = await b.preflight();
+  assert.strictEqual(pf.ok, false);
+  assert.strictEqual(pf.missing, 'screen');
+  assert.match(pf.detail, /Screen Recording/);
+});
+test('preflight: all legs real = ok', async () => {
+  const b = bridgeWith(req => req.action === 'ping'
+    ? { ok: true, accessibility: true }
+    : { ok: true, base64: 'x'.repeat(9000) });
+  const pf = await b.preflight();
+  assert.strictEqual(pf.ok, true);
+  assert.strictEqual(pf.missing, null);
+});

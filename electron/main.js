@@ -270,50 +270,57 @@ function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webConten
    then she types into a test field and we read the value back. */
 async function controlSelfTest(){
   const input=getHands();
-  const st=await input.status();
-  const perm=permissionsStatus();
-  const cuaPerm=st;
-  const b=screen.getPrimaryDisplay().bounds;
-  const cx=0.5, cy=0.5, r=0.06;
-  let moved=true;
-  for(let i=0;i<=12;i++){
-    const a=(i/12)*Math.PI*2;
-    const res=await input.move(cx+Math.cos(a)*r, cy+Math.sin(a)*r*(b.width/b.height));
-    if(!res.ok){ moved=false; break; }
-    await new Promise(res2=>setTimeout(res2,60));
+  const legs=[];
+  const leg=(name,ok,note)=>legs.push({name,ok:!!ok,note:note||''});
+  const pf=await input.preflight();
+  leg('Hammerspoon واصل', pf.bridge, pf.bridge?'':'دوس «تجهيز التحكم» الأول');
+  leg('إذن Accessibility واصل فعليًا', pf.accessibility,
+      pf.accessibility?'':'الإذن مش واصل حتى لو الزرار شكله مفعّل');
+  leg('تصوير الشاشة شغال (Screen Recording)', pf.screenRecording,
+      pf.screenRecording?'':'هي مش شايفة الشاشة');
+  let moved=false, clicked=false, typed=false, typedValue='';
+  if(pf.bridge){
+    const b=screen.getPrimaryDisplay().bounds;
+    moved=true;
+    for(let i=0;i<=12;i++){
+      const a=(i/12)*Math.PI*2;
+      const res=await input.move(0.5+Math.cos(a)*0.06, 0.5+Math.sin(a)*0.06*(b.width/b.height));
+      if(!res.ok){ moved=false; break; }
+      await new Promise(r=>setTimeout(r,60));
+    }
+    leg('المؤشر بيتحرك قدامك', moved);
+    if(moved){
+      const tw=new BrowserWindow({width:420,height:200,title:'اختبار التحكم',
+        webPreferences:{contextIsolation:true,nodeIntegration:false}});
+      await tw.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(
+        '<body style="font-family:-apple-system;background:#f4eee5;padding:24px;text-align:center">'
+        +'<p>هي هتدوس وتكتب هنا بنفسها…</p><input id="t" style="font-size:20px;padding:10px;width:90%;text-align:center"></body>'));
+      tw.show(); tw.focus();
+      await new Promise(r=>setTimeout(r,600));
+      const bounds=tw.getBounds(), disp=screen.getPrimaryDisplay().bounds;
+      const cx=(bounds.x+bounds.width/2-disp.x)/disp.width;
+      const cy=(bounds.y+120-disp.y)/disp.height;
+      const clickRes=await input.click(cx,cy);
+      clicked=!!clickRes.ok;
+      leg('الدوسة بتوصل', clicked);
+      await input.type('يا هلا يا محمد');
+      await new Promise(r=>setTimeout(r,400));
+      typedValue=await tw.webContents.executeJavaScript('document.getElementById("t").value').catch(()=>'');
+      typed=typedValue.includes('يا هلا');
+      leg('الكتابة العربية وصلت واتقرت تاني', typed, typedValue);
+      setTimeout(()=>{ try{tw.close();}catch(e){} },3000);
+    }
   }
-  let typed=false, typedValue='';
-  if(moved){
-    const tw=new BrowserWindow({width:420,height:180,title:'اختبار التحكم',
-      webPreferences:{contextIsolation:true,nodeIntegration:false}});
-    await tw.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(
-      '<body style="font-family:-apple-system;background:#f4eee5;padding:24px;text-align:center">'
-      +'<p>هي هتكتب هنا بنفسها…</p><input id="t" style="font-size:20px;padding:10px;width:90%;text-align:center"></body>'));
-    tw.show(); tw.focus();
-    await new Promise(res2=>setTimeout(res2,500));
-    await tw.webContents.executeJavaScript('document.getElementById("t").focus()');
-    await input.type('يا هلا يا محمد');
-    await new Promise(res2=>setTimeout(res2,400));
-    typedValue=await tw.webContents.executeJavaScript('document.getElementById("t").value').catch(()=>'');
-    typed=typedValue.includes('يا هلا');
-    setTimeout(()=>{ try{tw.close();}catch(e){} },2500);
-  }
-  const ok=moved&&typed;
-  const detail=ok
-    ? 'التحكم شغال فعلًا: المؤشر اتحرك قدامك وكتبت «'+typedValue+'» بنفسها.'
-    : (!moved
-      ? 'المؤشر ما اتحركش، يعني إذن Accessibility مش واصل لـ Hammerspoon. دوس «تجهيز التحكم» من التراي وفعّل Hammerspoon في Accessibility.'
-      : 'المؤشر اتحرك بس الكتابة ما وصلتش. اتأكد إن Hammerspoon مفعّل في Accessibility.');
+  const ok=legs.every(l=>l.ok);
+  const detail=legs.map(l=>(l.ok?'✓ ':'✗ ')+l.name+(l.note?' — '+l.note:'')).join('\n')
+    +(ok?'\n\nالسلسلة كلها شغالة: شايفة الشاشة وبتدوس وبتكتب.'
+        :'\n\nاللي ناقص مكتوب فوق باسمه. دوس «تجهيز التحكم» وهنصلحه خطوة خطوة.');
   const res=await dialog.showMessageBox(win,{type:ok?'info':'warning',
-    title:'اختبار التحكم',message:ok?'التحكم شغال':'التحكم لسه مش واصل',
-    detail:detail+'\n\nAccessibility: '+(perm.accessibility?'مفعّل':'مش مفعّل')
-      +(cuaPerm?'\nإيد التحكم: Hammerspoon'+(st.installed?' (متثبت)':' (مش متثبت)')+(st.accessibility?' · Accessibility واصل':' · Accessibility مش واصل'):'')
-      +(st.ok?'':'\n'+(st.detail||st.error||'')),
-    buttons:ok?['تمام']:['افتح إعدادات Accessibility','تمام'],
+    title:'اختبار التحكم',message:ok?'التحكم شغال بالكامل':'التحكم ناقصه خطوة',
+    detail,buttons:ok?['تمام']:['تجهيز التحكم','تمام'],
     defaultId:0,cancelId:ok?0:1});
-  if(!ok&&res.response===0)
-    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
-  return {ok,moved,typed};
+  if(!ok&&res.response===0) setupControl();
+  return {ok,legs,detail,moved,clicked,typed};
 }
 function refreshTrayMenu(){
   if(!tray) return;
@@ -321,11 +328,12 @@ function refreshTrayMenu(){
     {label:'افتح المساعد',click:()=>{win.show();win.focus();win.webContents.send('device:wake')}},
   ];
   if(updateReady) items.push({label:'ثبّت التحديث دلوقتي',click:()=>installUpdateNow()});
-  items.push({label:'وقفي التحكم',click:()=>{getMacControl().execute('stop_control',{});}},
-    {label:'تجهيز التحكم',click:()=>setupControl()},
-    {label:'اختبار التحكم',click:()=>controlSelfTest()},
-    {label:'إذن Accessibility',click:()=>shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')},
-    {label:'إذن Screen Recording',click:()=>shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')},
+  const notify=(body)=>{ try{new Notification({title:'مساعد محمد',body}).show();}catch(e){} };
+  items.push({label:'وقفي التحكم',click:async()=>{await getMacControl().execute('stop_control',{});notify('وقفنا التحكم في الشاشة.');if(win&&!win.isDestroyed())win.webContents.send('device:controlStopped');}},
+    {label:'تجهيز التحكم',click:()=>{notify('بنجهز التحكم…');setupControl();}},
+    {label:'اختبار التحكم',click:()=>{notify('بنختبر التحكم قدامك…');controlSelfTest();}},
+    {label:'إذن Accessibility',click:()=>{notify('فتحنا صفحة Accessibility: فعّل Hammerspoon هناك.');shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');}},
+    {label:'إذن Screen Recording',click:()=>{notify('فتحنا صفحة Screen Recording: فعّل Hammerspoon هناك.');shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');}},
     {type:'separator'},{label:'اقفل خالص',click:()=>{quitting=true;app.quit()}});
   tray.setContextMenu(Menu.buildFromTemplate(items));
 }
@@ -406,7 +414,14 @@ async function visionDecide({instruction,image,history,apiKey}){
         generationConfig:{temperature:0.1,maxOutputTokens:300,
           responseMimeType:'application/json',
           thinkingConfig:{thinkingBudget:0}}})});
-    if(!r.ok) throw new Error('gemini vision http '+r.status);
+    if(!r.ok){
+      const body=await r.text().catch(()=>'');
+      if(r.status===429||/quota/i.test(body))
+        throw new Error('حصة Gemini خلصت، فهي مش قادرة تشوف الشاشة دلوقتي. استنى شوية وحاول تاني أو حط مفتاح تاني في الإعدادات.');
+      if(r.status===400||r.status===401||r.status===403)
+        throw new Error('مفتاح Gemini مرفوض من جوجل (كود '+r.status+'). اتأكد من المفتاح في الإعدادات.');
+      throw new Error('خدمة رؤية Gemini ردت بكود '+r.status+'، فهي مش شايفة الشاشة دلوقتي.');
+    }
     const j=await r.json();
     const parts=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[];
     return parts.map(p=>p.text||'').join('');
@@ -434,7 +449,7 @@ async function setupControl(){
       detail:'ده برنامج مجاني رسمي هيبقى إيدها على الجهاز. هتديه إذن Accessibility و Screen Recording مرة واحدة بس، وبعدها التحكم يفضل شغال مهما التطبيق اتحدّث. هنفتح صفحة تنزيله الرسمية، ثبّته في Applications وافتحه، وبعدين دوس «تجهيز التحكم» تاني.',
       buttons:['افتح صفحة التنزيل الرسمية','تمام'],defaultId:0,cancelId:1});
     if(r.response===0) shell.openExternal('https://github.com/Hammerspoon/hammerspoon/releases/latest');
-    return {ok:false,error:'hammerspoon_missing'};
+    return {ok:false,error:'hammerspoon_missing',detail:'Hammerspoon مش متثبت. فتحنا صفحة تنزيله الرسمية: ثبّته في Applications وافتحه، وبعدين دوس «تجهيز التحكم» تاني.'};
   }
   const inst=h.installConfig();
   await run('open',['-a','Hammerspoon']);
@@ -445,17 +460,33 @@ async function setupControl(){
       message:'ركّبنا إعداد التحكم',
       detail:'لو Hammerspoon طلب Reload Config دوس Reload، وبعدين دوس «تجهيز التحكم» تاني. الإعداد محفوظ في ~/.hammerspoon ومش لمسنا إعداداتك القديمة (في نسخة احتياطية).',
       buttons:['تمام']});
-    return {ok:false,error:st.error,installed:inst};
+    return {ok:false,error:st.error,installed:inst,detail:'ركّبنا إعداد التحكم. لو Hammerspoon طلب Reload Config دوس Reload، وبعدين دوس «تجهيز التحكم» تاني.'};
   }
-  const perm=await h.checkPermissions();
-  if(!perm.accessibility||!perm.screenRecording){
+  const perm=await h.preflight();
+  if(!perm.ok){
+    if(perm.staleGrant){
+      /* Toggle looks on but hs.accessibilityState() is false: stale
+         grant. Automate what we can: quit Hammerspoon fully, open the
+         exact pane for the off/on toggle, relaunch, re-test. */
+      const r=await dialog.showMessageBox(win,{type:'warning',title:'تجهيز التحكم',
+        message:'إذن Accessibility شكله مفعّل بس مش واصل',
+        detail:'هنقفل Hammerspoon خالص دلوقتي ونفتحلك صفحة Accessibility. هناك: طفّي زرار Hammerspoon وشغّله تاني، وبعدين ارجع دوس «تجهيز التحكم» وهنفتحه ونختبر على طول.',
+        buttons:['اقفل Hammerspoon وافتح الصفحة','تمام'],defaultId:0,cancelId:1});
+      if(r.response===0){
+        await osa('tell application "Hammerspoon" to quit').catch(()=>{});
+        await new Promise(r2=>setTimeout(r2,1200));
+        shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+      }
+      return {ok:false,error:'stale_grant',detail:perm.detail,perm};
+    }
     const r=await dialog.showMessageBox(win,{type:'warning',title:'تجهيز التحكم',
-      message:'فعّل Hammerspoon مرة واحدة',
-      detail:'Accessibility: '+(perm.accessibility?'واصل':'مش واصل')+' · Screen Recording: '+(perm.screenRecording?'واصل':'مش واصل')+'. فعّل Hammerspoon في الصفحتين دول، وبعدين دوس «اختبار التحكم». دي آخر مرة هتعملها.',
-      buttons:['افتح Accessibility','افتح Screen Recording','تمام'],defaultId:0,cancelId:2});
-    if(r.response===0) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
-    if(r.response===1) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
-    return {ok:false,error:'permission_missing',perm};
+      message:'ناقص إذن واحد بالاسم',
+      detail:perm.detail,
+      buttons:['افتح صفحة الإذن الناقص','تمام'],defaultId:0,cancelId:1});
+    if(r.response===0&&perm.pane)
+      shell.openExternal('x-apple.systempreferences:com.apple.preference.security?'+
+        (perm.pane==='screen'?'Privacy_ScreenCapture':'Privacy_Accessibility'));
+    return {ok:false,error:'permission_missing',detail:perm.detail,perm};
   }
   return controlSelfTest();
 }
@@ -543,7 +574,11 @@ function registerDeviceIpc(){
     return {ok:true,site};
   });
   ipcMain.handle('device:macAction', (e,a)=>getMacControl().execute(a&&a.action,a&&a.args));
-  ipcMain.handle('device:stopControl', ()=>getMacControl().execute('stop_control',{}));
+  ipcMain.handle('device:stopControl', async ()=>{
+    const r=await getMacControl().execute('stop_control',{});
+    return {...r,detail:'وقفنا التحكم في الشاشة.'}; });
+  ipcMain.handle('device:setupControl', ()=>setupControl());
+  ipcMain.handle('device:testControl', ()=>controlSelfTest());
   ipcMain.handle('device:permissions', ()=>permissionsStatus());
   ipcMain.handle('device:openPermission', async (e,a)=>{
     const pane={accessibility:'Privacy_Accessibility',screen:'Privacy_ScreenCapture',

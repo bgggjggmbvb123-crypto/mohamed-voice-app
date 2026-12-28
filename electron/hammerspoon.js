@@ -156,6 +156,7 @@ function createHammerspoonBridge(deps) {
     return t;
   }
   function hammerspoonInstalled() {
+    if (deps.installed != null) return !!deps.installed;
     return fsx.existsSync('/Applications/Hammerspoon.app') ||
       fsx.existsSync(path.join(homeDir, 'Applications', 'Hammerspoon.app'));
   }
@@ -215,17 +216,36 @@ function createHammerspoonBridge(deps) {
       const r = await call('ping', {}, 5000);
       return { ...r, installed: true, identity: 'Hammerspoon' };
     },
-    async checkPermissions() {
+    /* Full preflight before ANY control task (v2.5.0 radical fix):
+       bridge alive + hs.accessibilityState() true + a real screenshot
+       with real bytes. Each missing leg is named exactly; the agent
+       never starts on a half-proven chain. A screenshot that returns
+       a tiny/empty image is NOT proof of Screen Recording. */
+    async preflight() {
       const st = await this.status();
       if (!st.ok) return { ok: false, installed: st.installed,
-        accessibility: false, screenRecording: false, identity: 'Hammerspoon',
-        detail: st.detail };
-      /* Screenshot probe proves Screen Recording for Hammerspoon. */
-      const shot = await call('screenshot', { width: 320 }, 8000);
-      return { ok: true, installed: true, identity: 'Hammerspoon',
-        accessibility: !!st.accessibility,
-        screenRecording: !!(shot && shot.ok && shot.base64) };
+        bridge: false, accessibility: false, screenRecording: false,
+        identity: 'Hammerspoon', missing: 'bridge',
+        pane: null,
+        detail: st.detail || 'Hammerspoon مش شغال. دوس «تجهيز التحكم».' };
+      const shot = await call('screenshot', { width: 640 }, 10000);
+      const shotBytes = shot && shot.base64 ? shot.base64.length : 0;
+      const screenRecording = !!(shot && shot.ok && shotBytes > 4000);
+      const accessibility = !!st.accessibility;
+      const missing = !accessibility ? 'accessibility'
+        : (!screenRecording ? 'screen' : null);
+      return { ok: !missing, installed: true, bridge: true,
+        accessibility, screenRecording, shotBytes,
+        identity: 'Hammerspoon', missing,
+        pane: missing,
+        staleGrant: !accessibility && screenRecording,
+        detail: missing === 'accessibility'
+          ? 'إذن Accessibility مش واصل لـ Hammerspoon فعليًا (حتى لو الزرار شكله مفعّل، الإذن ممكن يكون قديم). دوس «تجهيز التحكم» وهنمشي معاك: نقفل Hammerspoon خالص، تطفي الإذن وتشغله، ونعيد الاختبار.'
+          : missing === 'screen'
+          ? 'إذن Screen Recording مش واصل لـ Hammerspoon، فهي مش شايفة الشاشة أصلًا. فعّل Hammerspoon في Screen & System Audio Recording وبعدين «اختبار التحكم».'
+          : 'التحكم جاهز: Hammerspoon واصل، Accessibility شغال، وتصوير الشاشة شغال.' };
     },
+    async checkPermissions() { return this.preflight(); },
     async capture() {
       const r = await call('screenshot', { width: 1280 }, 20000);
       if (!r.ok || !r.base64)

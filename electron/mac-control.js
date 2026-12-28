@@ -180,13 +180,16 @@ function createMacControl(deps) {
       if (!a.api_key) return { ok: false, error: 'no_api_key',
         detail: 'محتاجة مفتاح Gemini في إعدادات التطبيق عشان تشوف الشاشة.' };
       if (cuaPermissions) {
+        /* Preflight gate: bridge + Accessibility + real screenshot.
+           Any missing leg stops here with its exact Arabic reason and
+           the exact Settings pane opens. Agent never starts half-blind. */
         const cp = await cuaPermissions().catch(() => null);
-        if (cp && cp.ok && (!cp.accessibility || !cp.screenRecording)) {
-          if (openPermission) openPermission(cp.accessibility ? 'screen' : 'accessibility');
-          return { ok: false, error: 'permission_missing',
-            detail: 'التحكم مش واصل: Accessibility=' + cp.accessibility +
-              ' ScreenRecording=' + cp.screenRecording +
-              '. الإيد هي Hammerspoon: دوس «تجهيز التحكم» من التراي وفعّله مرة واحدة في Accessibility و Screen Recording، وبعدين «اختبار التحكم».' };
+        if (!cp || !cp.ok) {
+          if (cp && cp.pane && openPermission) openPermission(cp.pane);
+          return { ok: false, error: 'preflight_failed',
+            missing: cp && cp.missing, pane: cp && cp.pane,
+            detail: (cp && cp.detail) ||
+              'Hammerspoon مش واصل. دوس «تجهيز التحكم» وبعدين «اختبار التحكم».' };
         }
       } else if (permissions) {
         const st = permissions();

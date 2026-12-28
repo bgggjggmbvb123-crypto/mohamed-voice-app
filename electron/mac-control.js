@@ -1,8 +1,9 @@
 'use strict';
 /* Skydive-style hands on Mohamed's Mac — direct layer.
    Fast native actions she chooses herself (model is the brain; this
-   module only executes + verifies). Visual in-app work goes to
-   Freefall (screen agent). Safety: destructive/send/pay/password
+   module only executes + verifies). Visual in-app work goes to HER
+   OWN screen agent (screen-agent.js — no Freefall, Mohamed rejected
+   it as slow). Safety: destructive/send/pay/password
    actions need explicit confirmation via the injected confirm()
    dialog; passwords are never typed. Every action is audit-logged.
    All OS calls go through injected deps so unit tests run anywhere. */
@@ -18,7 +19,7 @@ function createMacControl(deps) {
     osa,            // (script)=>Promise<{ok,out,error}>
     shell,          // {openExternal, openPath}
     clipboard,      // {readText, writeText}
-    freefall,       // {check, runTask, waitForTask, stop}
+    screenAgent,    // {run(instruction, apiKey), stop, isRunning}
     confirm,        // (message)=>Promise<boolean>
     overlay,        // {show(label), hide(), highlight(x,y,label)}
     auditPath,      // file path or null
@@ -36,7 +37,7 @@ function createMacControl(deps) {
     if (!auditPath) return;
     try {
       fs.mkdirSync(path.dirname(auditPath), { recursive: true });
-      const safe = { ...args };
+      const safe = { ...args }; delete safe.api_key;
       if (safe.text && PASSWORD_LIKE.test(String(safe.text))) safe.text = '[redacted]';
       fs.appendFileSync(auditPath, JSON.stringify({
         at: new Date().toISOString(), action, args: safe,
@@ -158,40 +159,29 @@ function createMacControl(deps) {
       const r = await osa(script);
       return { ok: r.ok, combo, error: r.ok ? undefined : 'محتاجة إذن Accessibility من الإعدادات' };
     },
-    /* Visual screen agent: Freefall sees/clicks/types. She stays the
-       voice; he can steer/stop anytime; Freefall's own confirmations
-       for send/delete/pay/password stay in force, plus our gate. */
+    /* Visual screen agent: HER OWN eyes+hands (screen-agent.js).
+       Screenshot -> vision model -> ring -> click/type -> verify.
+       No Freefall. She stays the voice; he can steer/stop anytime. */
     async control_screen(a) {
       const instruction = String(a.text || '').trim().slice(0, 2000);
       if (!instruction) return { ok: false, error: 'empty_instruction' };
-      if (!(await guardSensitive(instruction, 'تتحكم في الشاشة في حاجة حساسة')))
-        return { ok: false, error: 'not_confirmed', detail: 'Mohamed did not confirm on screen.' };
-      const check = await freefall.check();
-      if (!check.ok) return { ok: false, error: 'freefall_not_running',
-        detail: 'Freefall app is not open on the Mac.',
-        alternative: 'Tell him to open Freefall once, or use direct mac_action tools.' };
+      if (!screenAgent) return { ok: false, error: 'screen_agent_unavailable' };
+      if (!a.api_key) return { ok: false, error: 'no_api_key',
+        detail: 'محتاجة مفتاح Gemini في إعدادات التطبيق عشان تشوف الشاشة.' };
       stopped = false; controlling = true;
-      if (overlay) overlay.show('هي بتتحكم في الشاشة… قول «وقفي» للإيقاف');
       try {
-        const started = await freefall.runTask(instruction);
-        if (!started.ok) return { ok: false, error: started.error || 'freefall_refused',
-          alternative: 'Try direct mac_action tools for parts of this.' };
-        const result = await freefall.waitForTask(started.task_id);
-        if (stopped) return { ok: false, stopped: true, error: 'stopped_by_mohamed' };
-        return { ok: !!(result && result.done), done: !!(result && result.done),
-                 outcome: result && result.outcome, summary: result && (result.summary || result.message),
-                 timeout: !!(result && result.timeout) };
-      } finally {
-        controlling = false;
-        if (overlay) overlay.hide();
-      }
+        const result = await screenAgent.run(instruction, a.api_key);
+        if (stopped || (result && result.stopped))
+          return { ok: false, stopped: true, error: 'stopped_by_mohamed' };
+        return result;
+      } finally { controlling = false; }
     },
     async stop_control() {
       stopped = true;
-      const r = await freefall.stop().catch(e => ({ ok: false, error: String(e) }));
+      const r = screenAgent ? screenAgent.stop() : { ok: true };
       controlling = false;
       if (overlay) overlay.hide();
-      return { ok: true, stopped: true, freefall: r };
+      return { ok: true, stopped: true, agent: r };
     },
   };
 

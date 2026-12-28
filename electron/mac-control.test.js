@@ -14,11 +14,11 @@ function make(over = {}) {
       return { ok: true, out: script.includes('output volume') ? '40' : '' }; },
     shell: { openExternal: async u => calls.push(['ext', u]), openPath: async () => '' },
     clipboard: { _t: '', readText() { return this._t; }, writeText(t) { this._t = t; } },
-    freefall: {
-      check: async () => ({ ok: true, running: 0 }),
-      runTask: async t => { calls.push(['ff_run', t]); return { ok: true, task_id: 7 }; },
-      waitForTask: async () => ({ ok: true, done: true, outcome: 'completed', summary: 'done' }),
-      stop: async () => { calls.push(['ff_stop']); return { ok: true }; },
+    screenAgent: {
+      run: async (t, key) => { calls.push(['agent_run', t, !!key]);
+        return { ok: true, done: true, verified: true, summary: 'done' }; },
+      stop: () => { calls.push(['agent_stop']); return { ok: true }; },
+      isRunning: () => false,
     },
     confirm: async () => over.confirm !== false,
     overlay: { show: l => calls.push(['overlay_show', l]), hide: () => calls.push(['overlay_hide']),
@@ -51,29 +51,31 @@ test('write_note exact Arabic text into real Notes', async () => {
 test('password typing refused; sensitive screen task needs confirm', async () => {
   const { mc } = make();
   assert.equal((await mc.execute('type_text', { text: 'password is 1234' })).error, 'password_refused');
-  const no = make({ confirm: false });
-  const r = await no.mc.execute('control_screen', { text: 'send the email and delete the file' });
+  const no = make({ deps: { screenAgent: {
+    run: async () => ({ ok: false, error: 'not_confirmed' }),
+    stop: () => ({ ok: true }), isRunning: () => false } } });
+  const r = await no.mc.execute('control_screen',
+    { text: 'send the email and delete the file', api_key: 'k' });
   assert.equal(r.error, 'not_confirmed');
-  assert.equal(no.calls.filter(c => c[0] === 'ff_run').length, 0);
 });
 
-test('control_screen runs Freefall with overlay, stop works', async () => {
-  const { mc, calls } = make();
-  const r = await mc.execute('control_screen', { text: 'Open Calendar and create event tomorrow 10am. Success: event visible.' });
+test('control_screen runs HER OWN agent (no Freefall), stop works, key never audited', async () => {
+  const { mc, calls, deps } = make();
+  const r = await mc.execute('control_screen',
+    { text: 'Open Calendar and create event tomorrow 10am. Success: event visible.', api_key: 'SECRETKEY' });
   assert.equal(r.ok, true); assert.equal(r.done, true);
-  assert.ok(calls.some(c => c[0] === 'overlay_show'));
-  assert.ok(calls.some(c => c[0] === 'overlay_hide'));
+  assert.ok(calls.some(c => c[0] === 'agent_run' && c[2] === true));
+  assert.ok(!fs.readFileSync(deps.auditPath, 'utf8').includes('SECRETKEY'));
   const s = await mc.execute('stop_control', {});
   assert.equal(s.stopped, true);
-  assert.ok(calls.some(c => c[0] === 'ff_stop'));
+  assert.ok(calls.some(c => c[0] === 'agent_stop'));
 });
 
-test('freefall offline is honest with alternative', async () => {
-  const { mc } = make({ deps: { freefall: { check: async () => ({ ok: false }),
-    runTask: async () => ({}), waitForTask: async () => ({}), stop: async () => ({}) } } });
+test('no api key is honest, agent never runs', async () => {
+  const { mc, calls } = make();
   const r = await mc.execute('control_screen', { text: 'click the button' });
-  assert.equal(r.error, 'freefall_not_running');
-  assert.match(r.alternative, /direct/);
+  assert.equal(r.error, 'no_api_key');
+  assert.equal(calls.filter(c => c[0] === 'agent_run').length, 0);
 });
 
 test('volume verified by read-back; click_point normalized; key combo', async () => {

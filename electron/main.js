@@ -1,7 +1,7 @@
-const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, globalShortcut, powerSaveBlocker, Notification, dialog, clipboard, screen, systemPreferences } = require('electron');
+const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, globalShortcut, powerSaveBlocker, Notification, dialog, clipboard, screen, systemPreferences, desktopCapturer } = require('electron');
 const { createMacControl } = require('./mac-control');
 const { SelfUpdater } = require('./updater');
-const freefall = require('./freefall');
+const { createScreenAgent, VISION_PROMPT } = require('./screen-agent');
 const { execFile, execFileSync } = require('child_process');
 const path = require('path');
 let win, tray, quitting = false, updateReady=false;
@@ -75,6 +75,56 @@ async function currentSpotify(){
  const [state,name,artist]=String(r.out||'').trim().split('|');
  return {playing:/playing/i.test(state||''),track:name||'',artist:artist||''};
 }
+
+/* ===== Song = PLAY, not search (Mohamed, 2026-12-28) =====
+   Her own mini player window: Electron allows autoplay with no user
+   gesture, and the YouTube IFrame API reports the REAL player state,
+   so she only confirms when state === PLAYING. */
+let playerWin=null;
+function ensurePlayer(){
+  if(playerWin&&!playerWin.isDestroyed()) return playerWin;
+  const d=screen.getPrimaryDisplay().workArea;
+  playerWin=new BrowserWindow({width:440,height:300,x:d.x+d.width-460,y:d.y+d.height-320,
+    title:'الأغنية',backgroundColor:'#17120d',alwaysOnTop:true,skipTaskbar:true,
+    webPreferences:{contextIsolation:true,nodeIntegration:false,autoplayPolicy:'no-user-gesture-required'}});
+  playerWin.on('closed',()=>{playerWin=null;});
+  return playerWin;
+}
+async function playYouTubeVerified(videoId,title,query){
+  const w=ensurePlayer();
+  const html='<!doctype html><body style="margin:0;background:#17120d"><div id="p"></div><script src="https://www.youtube.com/iframe_api"></'+'script><script>'
+    +'window.__state=-1;window.__title="";var player;'
+    +'function onYouTubeIframeAPIReady(){player=new YT.Player("p",{width:"440",height:"262",videoId:"'+videoId+'",'
+    +'playerVars:{autoplay:1,playsinline:1,rel:0},events:{'
+    +'onReady:function(e){e.target.setVolume(90);e.target.playVideo();},'
+    +'onStateChange:function(e){window.__state=e.data;try{window.__title=player.getVideoData().title||"";}catch(_){}}'
+    +'}});}'
+    +'window.__play=function(){if(player&&player.playVideo)player.playVideo();};'
+    +'window.__pause=function(){if(player&&player.pauseVideo)player.pauseVideo();};'
+    +'window.__vol=function(v){if(player&&player.setVolume)player.setVolume(v);};'
+    +'</'+'script></body>';
+  await w.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
+  w.showInactive();
+  for(let i=0;i<24;i++){
+    await new Promise(r=>setTimeout(r,500));
+    if(!playerWin||playerWin.isDestroyed()) break;
+    try{
+      const st=await w.webContents.executeJavaScript('({state:window.__state,title:window.__title})');
+      if(st&&st.state===1)
+        return {ok:true,verified:true,playing:true,platform:'youtube',query,videoId,
+                track:st.title||title||query,app:'مشغّلها على الماك'};
+    }catch(e){}
+  }
+  return {ok:false,verified:false,playing:false,platform:'youtube',query,videoId,
+          track:title||query,error:'youtube_not_playing',
+          detail:'فتحت الأغنية بس ما اشتغلتش فعليًا خلال ١٢ ثانية.'};
+}
+async function playerState(){
+  if(!playerWin||playerWin.isDestroyed()) return {playing:false};
+  try{const st=await playerWin.webContents.executeJavaScript('({state:window.__state,title:window.__title})');
+    return {playing:st&&st.state===1,track:(st&&st.title)||''};}catch(e){return {playing:false};}
+}
+
 async function playMusic(query, platform){
   const q = String(query||'أغاني عربية هادية').slice(0,200);
   if(platform==='spotify'){
@@ -99,10 +149,19 @@ async function playMusic(query, platform){
   }
   const html=await fetchText('https://www.youtube.com/results?search_query='+encodeURIComponent(q));
   const m=html.match(/"videoId":"([A-Za-z0-9_-]{11})"/);
-  const url=m?('https://www.youtube.com/watch?v='+m[1]+'&autoplay=1'):('https://www.youtube.com/results?search_query='+encodeURIComponent(q));
+  if(!m) return {ok:false,verified:false,platform:'youtube',query:q,
+                 error:'song_not_found',detail:'ما لقيتش الأغنية دي على يوتيوب.'};
+  const tm=html.slice(m.index,m.index+2000).match(/"title":\{"runs":\[\{"text":"([^"]+)"/);
+  const played=await playYouTubeVerified(m[1],tm?tm[1]:'',q);
+  if(played.ok) return played;
+  /* Player window failed: last resort Chrome watch page with autoplay,
+     honestly unverified so she never claims it is playing. */
+  const url='https://www.youtube.com/watch?v='+m[1]+'&autoplay=1';
   const r = await run('open',['-a','Google Chrome',url]);
   if(!r.ok) await shell.openExternal(url);
-  return {ok:true,verified:false,platform:'youtube',query:q,track:q,app:'Google Chrome',exact:!!m};
+  return {ok:true,verified:false,playing:false,platform:'youtube',query:q,
+          track:(tm&&tm[1])||q,app:'Google Chrome',exact:true,
+          note:'opened in Chrome with autoplay; playback not verified'};
 }
 /* Is the app already running? System Events check NEVER launches it,
    unlike `tell application "Spotify"` which starts the app. */
@@ -138,8 +197,11 @@ async function musicControl(action, value){
     }
     return {ok:false,action,error:'nothing playing'};
   }
-  // stop/pause: only players that are actually running (never launch one)
+  // stop/pause: her own player first, then running apps (never launch)
   let paused = [];
+  if(playerWin&&!playerWin.isDestroyed()){
+    try{await playerWin.webContents.executeJavaScript('window.__pause&&window.__pause()');paused.push('player');}catch(e){}
+  }
   for(const name of ['Spotify','Music']){
     if(await appRunning(name)){ const r = await osa('if application "'+name+'" is running then tell application "'+name+'" to pause'); if(r.ok) paused.push(name); }
   }
@@ -153,6 +215,7 @@ async function musicControl(action, value){
    quit. Calls are serialized so on/off can never race. */
 let duckState=null, duckTimer=null, duckChain=Promise.resolve();
 async function duckOn(){
+  if(playerWin&&!playerWin.isDestroyed()){try{await playerWin.webContents.executeJavaScript('window.__vol&&window.__vol(15)');}catch(e){}}
   if(duckState){ clearTimeout(duckTimer); duckTimer=setTimeout(()=>duck(false),45000); return {ok:true,ducked:true,apps:duckState.map(d=>d.app)}; }
   const infos = await Promise.all([playerInfo('Spotify'), playerInfo('Music')]);
   const playing = infos.filter(i=>i.playing && Number.isFinite(i.volume) && i.volume>12);
@@ -165,6 +228,7 @@ async function duckOn(){
   return {ok:true,ducked:true,results};
 }
 async function duckOff(){
+  if(playerWin&&!playerWin.isDestroyed()){try{await playerWin.webContents.executeJavaScript('window.__vol&&window.__vol(90)');}catch(e){}}
   clearTimeout(duckTimer);
   if(!duckState) return {ok:true,ducked:false};
   const restore = duckState; duckState = null;
@@ -262,11 +326,87 @@ const overlay={
   highlight(x,y,label){ try{const w=ensureOverlay();w.showInactive();
     w.webContents.executeJavaScript(`window.__highlight(${Number(x)||0},${Number(y)||0},${JSON.stringify(String(label||''))})`).catch(()=>{});}catch(e){} },
 };
+
+/* ===== HER OWN screen agent: screenshot -> Gemini vision -> ring ->
+   native input -> verify. No Freefall (Mohamed: too slow, she does
+   it herself). Key comes from her page settings via IPC, local only,
+   never logged or sent anywhere except Google's Gemini API. */
+async function captureScreen(){
+  try{
+    const bounds=screen.getPrimaryDisplay().bounds;
+    const scale=Math.min(1,1280/bounds.width);
+    const sources=await desktopCapturer.getSources({types:['screen'],
+      thumbnailSize:{width:Math.round(bounds.width*scale),height:Math.round(bounds.height*scale)}});
+    if(!sources.length||sources[0].thumbnail.isEmpty())
+      return {ok:false,error:'محتاجة إذن Screen Recording من الإعدادات'};
+    return {ok:true,mime:'image/jpeg',base64:sources[0].thumbnail.toJPEG(72).toString('base64')};
+  }catch(e){ return {ok:false,error:'محتاجة إذن Screen Recording من الإعدادات'}; }
+}
+async function visionDecide({instruction,image,history,apiKey}){
+  const prompt=VISION_PROMPT+'\n\nTask: '+instruction+
+    (history&&history.length?'\n\nSteps already done:\n'+history.join('\n'):'')+
+    '\n\nScreenshot of his screen now. Reply with ONE JSON action only.';
+  const c=new AbortController();const t=setTimeout(()=>c.abort(),20000);
+  try{
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
+      method:'POST',signal:c.signal,
+      headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
+      body:JSON.stringify({contents:[{parts:[{text:prompt},
+        {inline_data:{mime_type:image.mime,data:image.base64}}]}],
+        generationConfig:{temperature:0.1,maxOutputTokens:300,
+          responseMimeType:'application/json',
+          thinkingConfig:{thinkingBudget:0}}})});
+    if(!r.ok) throw new Error('gemini vision http '+r.status);
+    const j=await r.json();
+    const parts=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[];
+    return parts.map(p=>p.text||'').join('');
+  }finally{clearTimeout(t);}
+}
+const jxa = code => run('osascript',['-l','JavaScript','-e',code]);
+const agentInput={
+  async click(x,y){
+    const b=screen.getPrimaryDisplay().bounds;
+    const px=Math.round(b.x+x*b.width), py=Math.round(b.y+y*b.height);
+    let r=await osa('tell application "System Events" to click at {'+px+', '+py+'}');
+    if(!r.ok) r=await jxa('ObjC.import("CoreGraphics");var p=$.CGPointMake('+px+','+py+');'
+      +'var d=$.CGEventCreateMouseEvent(null,1,p,0);$.CGEventPost(0,d);'
+      +'var u=$.CGEventCreateMouseEvent(null,2,p,0);$.CGEventPost(0,u);');
+    return {ok:r.ok,error:r.ok?undefined:'محتاجة إذن Accessibility من الإعدادات'};
+  },
+  async type(text){
+    const r=await osa('tell application "System Events" to keystroke "'+esc(String(text).slice(0,2000))+'"');
+    return {ok:r.ok,error:r.ok?undefined:'محتاجة إذن Accessibility من الإعدادات'};
+  },
+  async key(combo){
+    const r=await getMacControl().execute('key_press',{text:combo});
+    return {ok:!!r.ok,error:r.error};
+  },
+  async scroll(direction,amount){
+    const delta=(direction==='up'?1:-1)*amount*6;
+    const r=await jxa('ObjC.import("CoreGraphics");var e=$.CGEventCreateScrollWheelEvent(null,1,1,'+delta+');$.CGEventPost(0,e);');
+    return {ok:r.ok,error:r.ok?undefined:'scroll failed'};
+  },
+};
+let screenAgent=null;
+function getScreenAgent(){
+  if(screenAgent) return screenAgent;
+  screenAgent=createScreenAgent({
+    capture:captureScreen, vision:visionDecide, input:agentInput, overlay,
+    confirm: async (message)=>{
+      const r=await dialog.showMessageBox(win,{type:'warning',title:'تأكيد منك',
+        message:'هي عايزة تعمل حاجة حساسة',detail:message,
+        buttons:['موافق، نفذي','لأ، وقفي'],defaultId:1,cancelId:1});
+      return r.response===0;
+    },
+  });
+  return screenAgent;
+}
+
 let macControl=null;
 function getMacControl(){
   if(macControl) return macControl;
   macControl=createMacControl({
-    run, osa, shell, clipboard, freefall, overlay,
+    run, osa, shell, clipboard, screenAgent:getScreenAgent(), overlay,
     confirm: async (message)=>{
       const r=await dialog.showMessageBox(win,{type:'warning',title:'تأكيد منك',
         message:'هي عايزة تعمل حاجة حساسة',detail:message,
@@ -293,25 +433,7 @@ function registerDeviceIpc(){
   ipcMain.handle('device:duck',(e,a)=>duck(!!(a&&a.on)));
   ipcMain.handle('device:notify',(e,a)=>{ try{ new Notification({title:String(a&&a.title||'مساعد محمد'),body:String(a&&a.body||'')}).show(); return {ok:true}; }catch(err){ return {ok:false,error:String(err)}; } });
   ipcMain.handle('device:setAutoLaunch',(e,a)=>{ app.setLoginItemSettings({openAtLogin:!!(a&&a.on),openAsHidden:true}); return {ok:true}; });
-  /* Freefall is the hands: the assistant (voice) sends a screen task to
-     the running Freefall app over its local socket and reports the real
-     outcome back when it lands. Background mode only; Freefall's own
-     confirmations stay in force. */
-  ipcMain.handle('device:freefallCheck', ()=>freefall.check());
-  ipcMain.handle('device:freefallStop', ()=>freefall.stop());
-  ipcMain.handle('device:freefallRun', async (e,a)=>{
-    const started = await freefall.runTask(a&&a.text);
-    if(!started.ok) return started;
-    freefall.waitForTask(started.task_id).then(result=>{
-      try{ if(win&&!win.isDestroyed()) win.webContents.send('device:freefallDone',{task_id:started.task_id,text:String(a&&a.text||''),result}); }catch(err){}
-    }).catch(err=>{
-      try{ if(win&&!win.isDestroyed()) win.webContents.send('device:freefallDone',{task_id:started.task_id,text:String(a&&a.text||''),result:{ok:false,error:String(err&&err.message||err)}}); }catch(e2){}
-    });
-    return {ok:true,started:true,task_id:started.task_id};
-  });
-  /* Direct hands for simple writing: Freefall background tasks can be
-     denied by its local safety checker with zero steps, so writing a
-     note / typing text is done natively and deterministically. */
+  /* Direct hands for simple writing: done natively and deterministically. */
   ipcMain.handle('device:writeNote', async (e,a)=>{
     const text=String((a&&a.text)||'').slice(0,2000);
     if(!text) return {ok:false,error:'empty text'};

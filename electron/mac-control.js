@@ -10,8 +10,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const SENSITIVE = /(send|ارسال|ابعت|delete|احذف|امسح|pay|ادفع|دفع|password|كلمة سر|باسورد|transfer|حوّل|حول فلوس|purchase|اشتري)/i;
-const PASSWORD_LIKE = /(password|passwd|كلمة السر|الباسورد)/i;
+const { SENSITIVE, PASSWORD_LIKE, classifyKey, cleanDisplay } =
+  require('./safety-policy');
 
 function createMacControl(deps) {
   const {
@@ -36,13 +36,40 @@ function createMacControl(deps) {
   const esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').slice(0, 2000);
   let controlling = false;
   let stopped = false;
+  /* Generation guard: every control run (and every stop) bumps the
+     generation, so a stale run finishing late can never clear the
+     controlling flag of a newer run or report success after a stop. */
+  let controlGeneration = 0;
+
+  /* Audit args are evidence, not a transcript: credentials are
+     dropped, a control_screen task is redacted + truncated to 80
+     chars, and typed/note/clipboard text is recorded as length only
+     (it can be a message or a password the regex never saw). */
+  function auditArgs(action, args) {
+    const safe = { ...(args || {}) };
+    delete safe.api_key; delete safe.apiKey;
+    delete safe.token; delete safe.password;
+    if (typeof safe.text === 'string') {
+      if (action === 'control_screen') {
+        const original = safe.text;
+        safe.text = cleanDisplay(original, 400)
+          .replace(/(password|passwd|token|secret|api[_ ]?key|باسورد|كلمة السر)\s*[:=]?\s*\S+/gi, '$1 [redacted]')
+          .replace(/\d{6,}/g, '[redacted]')
+          .replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]')
+          .slice(0, 80) + (original.length > 80 ? '…' : '');
+      } else {
+        safe.text = `[${safe.text.length} chars]`;
+      }
+    }
+    if (typeof safe.query === 'string') safe.query = cleanDisplay(safe.query, 120);
+    return safe;
+  }
 
   function audit(action, args, result) {
     if (!auditPath) return;
     try {
       fs.mkdirSync(path.dirname(auditPath), { recursive: true });
-      const safe = { ...args }; delete safe.api_key;
-      if (safe.text && PASSWORD_LIKE.test(String(safe.text))) safe.text = '[redacted]';
+      const safe = auditArgs(action, args);
       fs.appendFileSync(auditPath, JSON.stringify({
         at: new Date().toISOString(), action, args: safe,
         ok: !!(result && result.ok),
@@ -67,6 +94,10 @@ function createMacControl(deps) {
     async quit_app(a) {
       const app = String(a.app || a.text || '').trim().slice(0, 80);
       if (!app || /[";]/.test(app)) return { ok: false, error: 'bad_app_name' };
+      if (!confirm) return { ok: false, error: 'not_confirmed' };
+      const approved = await confirm(
+        `هي هتقفل تطبيق «${app}» خالص (ممكن يضيع شغل مش محفوظ).\n\nتوافق؟`);
+      if (!approved) return { ok: false, error: 'not_confirmed' };
       const r = await osa(`tell application "${esc(app)}" to quit`);
       return { ok: r.ok, app, error: r.ok ? undefined : r.error };
     },
@@ -82,9 +113,19 @@ function createMacControl(deps) {
       const text = String(a.text || '').slice(0, 2000);
       if (!text) return { ok: false, error: 'empty_text' };
       if (PASSWORD_LIKE.test(text)) return { ok: false, error: 'password_refused', detail: 'Never type passwords.' };
-      if (!(await guardSensitive(text, 'تكتب نص ممكن يكون حساس'))) return { ok: false, error: 'not_confirmed' };
+      /* A newline in typed text is an Enter: in a chat/mail field
+         that sends. Direct typing has no task/front context here,
+         so it always confirms, showing the exact text. */
+      if (/\r|\n/.test(text)) {
+        if (!confirm) return { ok: false, error: 'not_confirmed' };
+        const approved = await confirm(
+          `هي هتكتب النص ده وفيه Enter (إرسال محتمل):\n\n«${text.slice(0, 1000)}»\n\nتوافق؟`);
+        if (!approved) return { ok: false, error: 'not_confirmed' };
+      } else if (!(await guardSensitive(text, 'تكتب نص ممكن يكون حساس'))) return { ok: false, error: 'not_confirmed' };
       if (input) { const r = await input.type(text);
-        return { ok: r.ok, text, verified: r.ok, error: r.ok ? undefined : (r.detail || r.error) }; }
+        return { ok: r.ok, text, verified: r.ok && !r.outcome_unknown,
+                 outcome_unknown: !!r.outcome_unknown,
+                 error: r.ok ? undefined : (r.detail || r.error) }; }
       const r = await osa(`tell application "System Events" to keystroke "${esc(text)}"`);
       return { ok: r.ok, text, error: r.ok ? undefined : 'محتاجة إذن Accessibility من الإعدادات' };
     },
@@ -143,19 +184,34 @@ function createMacControl(deps) {
       const y = Math.round(Math.max(0, Math.min(1, Number(a.extra) || 0)) * size.height);
       if (overlay) overlay.highlight(x / size.width, y / size.height, '');
       if (input) { const r = await input.click(Number(a.value) || 0, Number(a.extra) || 0);
-        return { ok: r.ok, verified: !!r.verified, x: r.x, y: r.y,
+        return { ok: r.ok, verified: !!r.verified && !r.outcome_unknown,
+                 outcome_unknown: !!r.outcome_unknown, x: r.x, y: r.y,
                  error: r.ok ? undefined : (r.detail || r.error), pane: r.pane }; }
       const r = await osa(`tell application "System Events" to click at {${x}, ${y}}`);
       return { ok: r.ok, x, y, error: r.ok ? undefined : 'محتاجة إذن Accessibility من الإعدادات' };
     },
     async key_press(a) {
-      const combo = String(a.text || '').toLowerCase().trim();
+      const classified = classifyKey(a.text || '');
+      const combo = classified.combo;
+      if (classified.kind === 'unknown')
+        return { ok: false, error: 'unsupported_key', combo: String(a.text || ''),
+                 detail: 'المفتاح ده مش في القايمة المسموحة، فما بعتش أي ضغطة.' };
+      if (classified.kind === 'destructive') {
+        if (!confirm) return { ok: false, error: 'not_confirmed', combo };
+        const approved = await confirm(
+          `هي هتدوس ${combo} (مفتاح مدمر: قفل/حذف/خروج).\n\nتوافق؟`);
+        if (!approved) return { ok: false, error: 'not_confirmed', combo };
+      }
       if (input) { const r = await input.key(combo);
-        return { ok: r.ok, combo, error: r.ok ? undefined : (r.detail || r.error) }; }
+        return { ok: r.ok, combo, outcome_unknown: !!r.outcome_unknown,
+                 error: r.ok ? undefined : (r.detail || r.error) }; }
       const mods = { cmd: 'command down', command: 'command down', ctrl: 'control down',
                      alt: 'option down', option: 'option down', shift: 'shift down' };
       const keys = { enter: 36, return: 36, esc: 53, escape: 53, tab: 48, space: 49,
-                     delete: 51, left: 123, right: 124, down: 125, up: 126 };
+                     delete: 51, left: 123, right: 124, down: 125, up: 126,
+                     home: 115, end: 119, pageup: 116, pagedown: 121,
+                     f1: 122, f2: 120, f3: 99, f4: 118, f5: 96, f6: 97,
+                     f7: 98, f8: 100, f9: 101, f10: 109, f11: 103, f12: 111 };
       const parts = combo.split('+').map(p => p.trim()).filter(Boolean);
       const key = parts[parts.length - 1];
       const using = parts.slice(0, -1).map(p => mods[p]).filter(Boolean);
@@ -179,6 +235,17 @@ function createMacControl(deps) {
       if (!screenAgent) return { ok: false, error: 'screen_agent_unavailable' };
       if (!a.api_key) return { ok: false, error: 'no_api_key',
         detail: 'محتاجة مفتاح Gemini في إعدادات التطبيق عشان تشوف الشاشة.' };
+      /* Already controlling? Refuse BEFORE preflight: preflight
+         takes a real screenshot, which invalidates the running
+         task's AX tokens and wastes seconds to say no. The
+         controlling flag is claimed here too, so a second call
+         arriving during preflight is refused instead of racing. */
+      if (controlling || (screenAgent.isRunning && screenAgent.isRunning()))
+        return { ok: false, error: 'already_controlling',
+                 detail: 'هي بتتحكم في الشاشة دلوقتي. قول «وقفي» الأول أو استنى تخلص.' };
+      const generation = ++controlGeneration;
+      stopped = false; controlling = true;
+      try {
       if (cuaPermissions) {
         /* Preflight gate: bridge + Accessibility + real screenshot.
            Any missing leg stops here with its exact Arabic reason and
@@ -204,20 +271,30 @@ function createMacControl(deps) {
             detail: 'إذن Screen Recording مش واصل لـ Hammerspoon، فهي مش شايفة الشاشة. دوس «تجهيز التحكم» من التراي.' };
         }
       }
-      stopped = false; controlling = true;
-      try {
-        const result = await screenAgent.run(instruction, a.api_key);
-        if (stopped || (result && result.stopped))
-          return { ok: false, stopped: true, error: 'stopped_by_mohamed' };
-        return result;
-      } finally { controlling = false; }
+      if (generation !== controlGeneration || stopped)
+        return { ok: false, stopped: true, error: 'stopped_by_mohamed',
+                 detail: 'وقفنا قبل ما تبدأ. بص على الشاشة.' };
+      const result = await screenAgent.run(instruction, a.api_key);
+      if (generation !== controlGeneration || stopped ||
+          (result && result.stopped))
+        return { ok: false, stopped: true, error: 'stopped_by_mohamed',
+                 detail: 'وقفنا قبل أي خطوة جديدة. دوسة أو كتابة بدأت خلاص ممكن تكون كملت، بص على الشاشة.' };
+      return result;
+      } finally {
+        /* Only the current generation owns the flag: a stale run
+           finishing after a stop + new run must not clear it. */
+        if (generation === controlGeneration) controlling = false;
+      }
     },
     async stop_control() {
       stopped = true;
+      controlGeneration++; // invalidate the in-flight run's claim
       const r = screenAgent ? screenAgent.stop() : { ok: true };
       controlling = false;
       if (overlay) overlay.hide();
-      return { ok: true, stopped: true, agent: r };
+      return { ok: true, stopped: true, stop_requested: true,
+               in_flight_may_complete: true, agent: r,
+               detail: 'طلبنا الوقف: خطوات جديدة مش هتبدأ، بس دوسة أو كتابة بدأت خلاص ممكن تكمل. بص على الشاشة.' };
     },
   };
 

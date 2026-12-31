@@ -12,6 +12,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { secretLikeName, cleanDisplay, cleanFront, classifyKey } =
+  require('./safety-policy');
 
 const PORT = 27391;
 const MARKER = '-- mohamed-voice-bridge (managed by Mohamed Voice Assistant)';
@@ -40,10 +42,44 @@ local function cursor()
   local p = hs.mouse.absolutePosition()
   return {x = p.x, y = p.y}
 end
+local function secretLikeName(name)
+  local n = string.lower(name or "")
+  if n:find("password", 1, true) or n:find("passwd", 1, true) or
+     n:find("token", 1, true) or n:find("secret", 1, true) or
+     n:find("api_key", 1, true) or n:find("api key", 1, true) or
+     n:find("باسورد", 1, true) or n:find("كلمة سر", 1, true) or
+     n:find("كلمة السر", 1, true) then return true end
+  if n:find("%d%d%d%d%d%d") then return true end -- 6+ digit run
+  for w in n:gmatch("[%w%-%_]+") do
+    if #w >= 32 then return true end -- token-shaped word
+  end
+  return false
+end
+local function cleanName(v)
+  if type(v) ~= "string" then return "" end
+  local s = v:gsub("%c", " "):gsub("%s+", " ")
+  s = s:match("^%s*(.-)%s*$") or ""
+  if #s > 80 then
+    s = s:sub(1, 80)
+    while #s > 0 do
+      local b = s:byte(#s)
+      if b >= 128 and b < 192 then s = s:sub(1, #s - 1) else break end
+    end
+    local b = s:byte(#s)
+    if b and b >= 192 then s = s:sub(1, #s - 1) end
+  end
+  return s
+end
+-- Front app/window get the element-name treatment: cleaned, capped,
+-- dropped whole when secret-like (a window title can carry a token).
 local function frontInfo()
   local app = hs.application.frontmostApplication()
   local win = app and app:focusedWindow()
-  return {app = app and app:name() or "", window = win and win:title() or ""}
+  local appName = cleanName(app and app:name() or "")
+  local winTitle = cleanName(win and win:title() or "")
+  if secretLikeName(appName) then appName = "" end
+  if secretLikeName(winTitle) then winTitle = "" end
+  return {app = appName, window = winTitle}
 end
 -- v2.5.2: canonical setter hs.mouse.setAbsolutePosition(point) first,
 -- absolutePosition(point) fallback; both pcall'd, errors surfaced exact.
@@ -60,8 +96,24 @@ local function moveMouse(x, y)
   errs[#errs + 1] = "absolutePosition: " .. tostring(err2)
   return false, table.concat(errs, "؛ ")
 end
+-- v2.6.0: cursor borrow (Opensky-style touch design, reimplemented
+-- here): save where Mohamed's cursor was, click, give it back — unless
+-- he moved it himself meanwhile, then his move wins and we leave it.
+local function restoreCursor(cursorOrigin, target, afterClick)
+  if math.abs(afterClick.x - target.x) >= 3 or
+     math.abs(afterClick.y - target.y) >= 3 then
+    return false -- cursor is not where we clicked: he moved it, leave it
+  end
+  if math.abs(cursorOrigin.x - target.x) < 3 and
+     math.abs(cursorOrigin.y - target.y) < 3 then
+    return false -- already home, nothing to restore
+  end
+  moveMouse(cursorOrigin.x, cursorOrigin.y)
+  return true
+end
 local function clickAt(x, y, button, count)
   local pt = {x = x, y = y}
+  local cursorOrigin = cursor()
   moveMouse(x, y)
   hs.timer.usleep(60000)
   local downT = button == "right" and hs.eventtap.event.types.rightMouseDown
@@ -78,7 +130,331 @@ local function clickAt(x, y, button, count)
     u:post()
     hs.timer.usleep(60000)
   end
-  return cursor()
+  local afterClick = cursor()
+  local restored = restoreCursor(cursorOrigin, pt, afterClick)
+  return {before = cursorOrigin, afterClick = afterClick,
+          final = cursor(), restored = restored}
+end
+-- v2.6.0 Opensky-style semantic touch, reimplemented in Lua on
+-- Hammerspoon's stable signed identity (design inspiration only, no
+-- copied code; see THIRD_PARTY_NOTICES.md). Deliberately NO koffi or
+-- any native dep in our ad-hoc-signed app: its TCC grants would die
+-- every build — the exact pain Mohamed already lived. Hammerspoon's
+-- grant persists, so the AX tree is read and pressed from here.
+local AX_MAX_NODES = 256
+local AX_MAX_ELEMENTS = 64
+local AX_TREE_MAX = 48
+local TYPE_CHUNK_GRAPHEMES = 60
+local AX_ROLES = {AXButton = "button", AXLink = "link",
+  AXCheckBox = "checkbox", AXTab = "tab", AXRadioButton = "radio",
+  AXMenuItem = "menuitem", AXSwitch = "switch"}
+local axTokens = {} -- token -> {el, pid, role, mapped, name, frame, expires}
+local axCounter = 0
+local stopTypingAt = 0
+_G.mohamedVoiceAxTokens = axTokens
+local function axAttr(el, name)
+  local ok, v = pcall(function() return el:attributeValue(name) end)
+  if ok then return v end
+  return nil
+end
+local function numField(t, k)
+  if t == nil then return nil end
+  local ok, v = pcall(function() return t[k] end)
+  if ok then return tonumber(v) end
+  return nil
+end
+local function axFrame(el)
+  local pos = axAttr(el, "AXPosition")
+  local size = axAttr(el, "AXSize")
+  local x, y = numField(pos, "x"), numField(pos, "y")
+  local w, h = numField(size, "w"), numField(size, "h")
+  if not x or not y or not w or not h or w <= 0 or h <= 0 then return nil end
+  return {x = x, y = y, w = w, h = h}
+end
+local function axName(el)
+  local name = cleanName(axAttr(el, "AXTitle"))
+  if name == "" then name = cleanName(axAttr(el, "AXDescription")) end
+  return name
+end
+local function axFocusedWindow()
+  if not hs.axuielement then
+    return nil, "ax_unavailable",
+      "hs.axuielement مش متاح في نسخة Hammerspoon دي، فمش قادرين نقرأ عناصر النافذة دلاليًا."
+  end
+  local app = hs.application.frontmostApplication()
+  if not app then
+    return nil, "ax_no_front_app", "مفيش تطبيق في المقدمة نقرأ نافذته."
+  end
+  local winEl = nil
+  if hs.axuielement.applicationElement then
+    local ok, appEl = pcall(hs.axuielement.applicationElement, app)
+    if ok and appEl then winEl = axAttr(appEl, "AXFocusedWindow") end
+  end
+  if not winEl and hs.axuielement.windowElement then
+    local win = app:focusedWindow()
+    if win then
+      local ok, we = pcall(hs.axuielement.windowElement, win)
+      if ok then winEl = we end
+    end
+  end
+  if not winEl then
+    return nil, "ax_no_focused_window", "مفيش نافذة مركزة نقرأ عناصرها."
+  end
+  local pid = nil
+  pcall(function() pid = app:pid() end)
+  return {el = winEl, app = app, pid = pid}
+end
+local function axFocusedElement()
+  if not hs.axuielement or not hs.axuielement.applicationElement then
+    return nil
+  end
+  local app = hs.application.frontmostApplication()
+  if not app then return nil end
+  local ok, appEl = pcall(hs.axuielement.applicationElement, app)
+  if not ok or not appEl then return nil end
+  return axAttr(appEl, "AXFocusedUIElement")
+end
+local function axNewToken()
+  axCounter = axCounter + 1
+  local hex = nil
+  if hs.host and hs.host.uuid then
+    local ok, u = pcall(hs.host.uuid)
+    if ok and type(u) == "string" then
+      hex = u:gsub("-", ""):lower():sub(1, 24)
+    end
+  end
+  if not hex or #hex < 16 then
+    hex = string.format("%08x%08x%08x",
+      math.random(0, 2147483647),
+      math.floor(os.time()) % 2147483647,
+      (axCounter * 2654435761) % 2147483647)
+  end
+  return "ax_" .. hex
+end
+local function axSnapshot()
+  if not hs.axuielement then
+    return {ok = false, error = "ax_unavailable",
+      detail = "hs.axuielement مش متاح في نسخة Hammerspoon دي، فمش قادرين نقرأ عناصر النافذة دلاليًا."}
+  end
+  local ctx, err, detail = axFocusedWindow()
+  if not ctx then return {ok = false, error = err, detail = detail} end
+  local screen = hs.screen.primaryScreen() or hs.screen.mainScreen()
+  if not screen then
+    return {ok = false, error = "ax_no_screen",
+      detail = "مش لاقيين الشاشة الأساسية لحساب إحداثيات العناصر."}
+  end
+  local sf = screen:fullFrame()
+  -- A fresh snapshot invalidates every earlier token: a stale press
+  -- against a screen that already changed is impossible by design.
+  for k in pairs(axTokens) do axTokens[k] = nil end
+  local elements, visited = {}, 0
+  local stack = {{el = ctx.el, depth = 0}}
+  local expires = os.time() + 120
+  while #stack > 0 and visited < AX_MAX_NODES and
+        #elements < AX_MAX_ELEMENTS do
+    local item = table.remove(stack)
+    local el, depth = item.el, item.depth
+    visited = visited + 1
+    local role = axAttr(el, "AXRole")
+    local subrole = axAttr(el, "AXSubrole")
+    if role == "AXSecureTextField" or subrole == "AXSecureTextField" then
+      -- Secure fields are never listed and never descended into.
+    else
+      local mapped = AX_ROLES[role]
+      if subrole == "AXSwitch" then mapped = "switch" end
+      if mapped and axAttr(el, "AXEnabled") ~= false then
+        local frame = axFrame(el)
+        local name = axName(el)
+        if frame and not secretLikeName(name) then
+          local cx = (frame.x + frame.w / 2 - sf.x) / sf.w
+          local cy = (frame.y + frame.h / 2 - sf.y) / sf.h
+          if cx >= 0 and cx <= 1 and cy >= 0 and cy <= 1 then
+            local token = axNewToken()
+            while axTokens[token] do token = axNewToken() end
+            elements[#elements + 1] = {token = token, role = mapped,
+              name = name,
+              x = math.max(0, math.min(1, (frame.x - sf.x) / sf.w)),
+              y = math.max(0, math.min(1, (frame.y - sf.y) / sf.h)),
+              w = math.max(0, math.min(1, frame.w / sf.w)),
+              h = math.max(0, math.min(1, frame.h / sf.h))}
+            axTokens[token] = {el = el, pid = ctx.pid, role = role,
+              mapped = mapped, name = name, frame = frame,
+              expires = expires}
+          end
+        end
+      end
+      if depth < 14 then
+        local children = axAttr(el, "AXChildren")
+        if type(children) == "table" then
+          for i = #children, 1, -1 do
+            stack[#stack + 1] = {el = children[i], depth = depth + 1}
+          end
+        end
+      end
+    end
+  end
+  return {ok = true, elements = elements, visited = visited,
+          front = frontInfo()}
+end
+local function axTreeText(snap)
+  local f = frontInfo()
+  local lines = {"Front app: " .. (f.app or "") .. " — " .. (f.window or "")}
+  if not snap or not snap.ok then
+    lines[#lines + 1] = "(AX tree unavailable: " ..
+      tostring(snap and (snap.detail or snap.error) or "unknown") .. ")"
+    return table.concat(lines, "\\n")
+  end
+  for i, e in ipairs(snap.elements) do
+    if i > AX_TREE_MAX then break end
+    lines[#lines + 1] = string.format("[%s] %s «%s» (%.3f,%.3f)",
+      e.token, e.role, e.name, e.x + e.w / 2, e.y + e.h / 2)
+  end
+  return table.concat(lines, "\\n")
+end
+local function axPress(token)
+  if type(token) ~= "string" or not axTokens[token] or
+     os.time() > axTokens[token].expires then
+    if type(token) == "string" then axTokens[token] = nil end
+    return {ok = false, error = "ax_token_invalid",
+      detail = "التوكن مش معروف أو انتهى؛ خد لقطة جديدة. ما دوستش على أي حاجة."}
+  end
+  local rec = axTokens[token]
+  -- One-shot: consume every token before sending anything. No replay,
+  -- and after a press is sent there is never a retry or a second path.
+  for k in pairs(axTokens) do axTokens[k] = nil end
+  local ctx, err, detail = axFocusedWindow()
+  if not ctx then return {ok = false, error = err, detail = detail} end
+  if rec.pid and ctx.pid and rec.pid ~= ctx.pid then
+    return {ok = false, error = "ax_stale_element",
+      detail = "التطبيق المركز اتغير من ساعة اللقطة؛ ما دوستش."}
+  end
+  local function methodOf(el, name)
+    local ok, v = pcall(function() return el[name] end)
+    if ok and type(v) == "function" then return v end
+    return nil
+  end
+  local valid = true
+  local isValidFn = methodOf(rec.el, "isValid")
+  if isValidFn then
+    local ok, v = pcall(isValidFn, rec.el)
+    if ok and v == false then valid = false end
+  end
+  local roleNow = axAttr(rec.el, "AXRole")
+  local frameNow = axFrame(rec.el)
+  if not valid or roleNow ~= rec.role or not frameNow then
+    return {ok = false, error = "ax_stale_element",
+      detail = "العنصر ما بقاش موجود زي ما كان وقت اللقطة؛ ما دوستش."}
+  end
+  local nameNow = axName(rec.el)
+  -- Strict match, empty name included: an element that gained or lost
+  -- its name since the snapshot is not the element Mohamed saw.
+  if nameNow ~= rec.name then
+    return {ok = false, error = "ax_stale_element",
+      detail = "اسم العنصر اتغير من ساعة اللقطة؛ ما دوستش."}
+  end
+  -- Frame must still be where the snapshot saw it (2pt tolerance for
+  -- sub-pixel layout jitter; anything more is a different layout).
+  if not rec.frame or
+     math.abs(frameNow.x - rec.frame.x) > 2 or
+     math.abs(frameNow.y - rec.frame.y) > 2 or
+     math.abs(frameNow.w - rec.frame.w) > 2 or
+     math.abs(frameNow.h - rec.frame.h) > 2 then
+    return {ok = false, error = "ax_stale_element",
+      detail = "مكان أو حجم العنصر اتغير من ساعة اللقطة؛ ما دوستش."}
+  end
+  local cx = frameNow.x + frameNow.w / 2
+  local cy = frameNow.y + frameNow.h / 2
+  local winFrame = axFrame(ctx.el)
+  if winFrame and (cx < winFrame.x or cx > winFrame.x + winFrame.w or
+                   cy < winFrame.y or cy > winFrame.y + winFrame.h) then
+    return {ok = false, error = "ax_stale_element",
+      detail = "العنصر برة النافذة المركزة دلوقتي؛ ما دوستش."}
+  end
+  local supportsPress, sawActionNames = false, false
+  local actionNamesFn = methodOf(rec.el, "actionNames")
+  if actionNamesFn then
+    local ok, names = pcall(actionNamesFn, rec.el)
+    if ok and type(names) == "table" then
+      sawActionNames = true
+      for _, n in ipairs(names) do
+        if n == "AXPress" then supportsPress = true end
+      end
+    end
+  end
+  local pressFn = methodOf(rec.el, "performAction") or
+                  methodOf(rec.el, "doAction")
+  if pressFn and (supportsPress or not sawActionNames) then
+    -- AXPress exactly once. If it fails we report it; we never retry
+    -- and never follow it with a mouse click (that would double-send).
+    local ok, res = pcall(pressFn, rec.el, "AXPress")
+    if ok and res == true then
+      return {ok = true, method = "ax_press", role = rec.mapped,
+              name = rec.name, front = frontInfo()}
+    end
+    if ok and res == nil then
+      -- nil is not proof: the press may have landed. Report it as
+      -- unconfirmed, never as success, and never retry/fall back.
+      return {ok = false, error = "ax_press_unconfirmed",
+        outcome_unknown = true, verified = false, method = "ax_press",
+        role = rec.mapped, name = rec.name,
+        detail = "AXPress اتبعت وردها فاضي، فممكن تكون اتنفذت. بص على الشاشة؛ ما عيدتهاش ولا دوست بالماوس بعدها."}
+    end
+    return {ok = false, error = "ax_press_failed", method = "ax_press",
+      outcome_unknown = true, verified = false,
+      role = rec.mapped, name = rec.name,
+      detail = "AXPress اتبعت مرة واحدة وردها (" .. tostring(res) ..
+        ")، فممكن تكون اتنفذت. بص على الشاشة؛ ما عيدتهاش ولا دوست بالماوس بعدها."}
+  end
+  local c = clickAt(cx, cy, "left", 1)
+  local landed = math.abs(c.afterClick.x - cx) < 3 and
+                 math.abs(c.afterClick.y - cy) < 3
+  if not landed then
+    return {ok = false, error = "ax_mouse_not_landed", method = "mouse",
+      outcome_unknown = true, verified = false,
+      role = rec.mapped, name = rec.name, cursor = c.final,
+      restored = c.restored, front = frontInfo(),
+      detail = "الدوسة اتبعتت بس المؤشر ما كانش عند العنصر وقت التحقق، فممكن تكون اتنفذت. بص على الشاشة؛ ما عيدتهاش."}
+  end
+  return {ok = true, method = "mouse", role = rec.mapped, name = rec.name,
+          cursor = c.final, restored = c.restored, front = frontInfo()}
+end
+local function isCombining(cp)
+  return (cp >= 0x300 and cp <= 0x36F) or (cp >= 0x64B and cp <= 0x65F) or
+    cp == 0x670 or (cp >= 0x6D6 and cp <= 0x6ED) or
+    (cp >= 0x20D0 and cp <= 0x20FF) or (cp >= 0xFE00 and cp <= 0xFE0F) or
+    (cp >= 0x1F3FB and cp <= 0x1F3FF)
+end
+local function graphemeChunks(text, maxG)
+  local chunks = {}
+  if utf8 and utf8.codes then
+    local cur, count, prevZWJ = {}, 0, false
+    local function flush()
+      if #cur > 0 then
+        chunks[#chunks + 1] = table.concat(cur); cur = {}; count = 0
+      end
+    end
+    for _, cp in utf8.codes(text) do
+      local joins = isCombining(cp) or cp == 0x200D or prevZWJ
+      if not joins and count >= maxG then flush() end
+      cur[#cur + 1] = utf8.char(cp)
+      if not joins then count = count + 1 end
+      prevZWJ = (cp == 0x200D)
+    end
+    flush()
+    return chunks
+  end
+  -- Byte fallback: never split inside a UTF-8 sequence.
+  local i = 1
+  while i <= #text do
+    local j = math.min(#text, i + maxG * 2)
+    while j < #text do
+      local b = text:byte(j + 1)
+      if b >= 128 and b < 192 then j = j + 1 else break end
+    end
+    chunks[#chunks + 1] = text:sub(i, j)
+    i = j + 1
+  end
+  return chunks
 end
 local actions = {}
 actions.ping = function(a)
@@ -168,11 +544,24 @@ actions.screenshot = function(a)
         "). ده مش بالضرورة إذن: لو Hammerspoon مفعّل في Screen Recording يبقى العطل في التصوير نفسه."}
   end
   local frame = best.frame
+  -- v2.6.0: every capture also carries the real AX tree (bounded,
+  -- secure fields excluded) so vision can click by element_token.
+  -- AX failure never breaks the screenshot; it is named in the tree.
+  local okSnap, snap = pcall(axSnapshot)
+  if not okSnap then
+    snap = {ok = false, error = "ax_unavailable", detail = tostring(snap)}
+  end
   return {ok = true, base64 = best.base64, mime = "image/jpeg",
     screens = diag, screenName = best.name,
     screen = {x = frame.x, y = frame.y, w = frame.w, h = frame.h},
-    accessibility = hs.accessibilityState(), front = frontInfo()}
+    accessibility = hs.accessibilityState(), front = frontInfo(),
+    tree = axTreeText(snap),
+    elements = (snap.ok and snap.elements or {}),
+    axError = (snap.ok and nil or snap.error),
+    axDetail = (snap.ok and nil or snap.detail)}
 end
+actions.ax_snapshot = function(a) return axSnapshot() end
+actions.ax_press = function(a) return axPress(a.token) end
 actions.move = function(a)
   -- Retry with a settle delay: a single 50ms readback right after a heavy
   -- screenshot request failed the leg even though Accessibility was real.
@@ -197,8 +586,12 @@ actions.move = function(a)
 end
 actions.click = function(a)
   local c = clickAt(a.x, a.y, a.button or "left", a.count or 1)
-  return {ok = math.abs(c.x - a.x) < 3 and math.abs(c.y - a.y) < 3,
-    cursor = c, verified = true, front = frontInfo()}
+  local landed = math.abs(c.afterClick.x - a.x) < 3 and
+                 math.abs(c.afterClick.y - a.y) < 3
+  return {ok = landed, cursor = c.final, restored = c.restored,
+    verified = true, front = frontInfo(),
+    detail = (not landed) and
+      "الدوسة اتبعتت بس المؤشر ما كانش عند الهدف وقت التحقق (ممكن تكون حركته بنفسك)." or nil}
 end
 actions.drag = function(a)
   local from = {x = a.x, y = a.y}
@@ -223,8 +616,52 @@ actions.scroll = function(a)
   return {ok = true, cursor = cursor()}
 end
 actions.type = function(a)
-  hs.eventtap.keyStrokes(a.text or "")
-  return {ok = true, typed = a.text or "", front = frontInfo()}
+  -- v2.6.0: Unicode typing in grapheme chunks of at most
+  -- TYPE_CHUNK_GRAPHEMES (Arabic combining marks/ZWJ never split),
+  -- with a stop check between chunks. Honest limit: hs.httpserver is
+  -- serial on the main thread, so a stop_input request queued behind
+  -- an in-flight type cannot interleave mid-type today; the flag
+  -- covers stop-before-start, and the check is here the moment the
+  -- server ever yields between requests.
+  local text = a.text or ""
+  -- Passwords are never typed: if the focused element is a secure
+  -- text field, refuse before a single keystroke is sent.
+  local focused = axFocusedElement()
+  if focused then
+    local fRole = axAttr(focused, "AXRole")
+    local fSub = axAttr(focused, "AXSubrole")
+    if fRole == "AXSecureTextField" or fSub == "AXSecureTextField" then
+      return {ok = false, error = "password_field_refused", chunksDone = 0,
+        detail = "الخانة المركزة خانة باسورد، فما كتبتش أي حاجة. اكتب الباسورد بنفسك."}
+    end
+  end
+  if stopTypingAt > 0 and
+     (hs.timer.secondsSinceEpoch() - stopTypingAt) < 1 then
+    stopTypingAt = 0
+    return {ok = false, error = "type_stopped", chunksDone = 0,
+      detail = "الكتابة اتوقفت قبل ما تبدأ."}
+  end
+  stopTypingAt = 0
+  local okChunks, chunks = pcall(graphemeChunks, text, TYPE_CHUNK_GRAPHEMES)
+  if not okChunks or type(chunks) ~= "table" or #chunks == 0 then
+    chunks = {text}
+  end
+  for i, chunk in ipairs(chunks) do
+    if i > 1 and stopTypingAt > 0 then
+      stopTypingAt = 0
+      return {ok = false, error = "type_stopped", chunksDone = i - 1,
+        totalChunks = #chunks,
+        detail = "الكتابة وقفت بين الأجزاء بعد " .. (i - 1) ..
+          " من " .. #chunks .. " جزء."}
+    end
+    hs.eventtap.keyStrokes(chunk)
+    if i < #chunks then hs.timer.usleep(8000) end
+  end
+  return {ok = true, chunks = #chunks, chars = #text, front = frontInfo()}
+end
+actions.stop_input = function(a)
+  stopTypingAt = hs.timer.secondsSinceEpoch()
+  return {ok = true, stopped = true}
 end
 actions.key = function(a)
   hs.eventtap.keyStroke(a.mods or {}, a.key or "return")
@@ -270,6 +707,62 @@ end
 startServer()
 `;
 }
+
+/* v2.6.0 semantic touch (Opensky-style design, reimplemented):
+   element tokens are minted only by the Lua AX snapshot. The bridge
+   validates token shape before anything is sent, re-filters element
+   names defense-in-depth, and returns honest {ok,error,detail,pane}. */
+const ELEMENT_TOKEN_RE = /^ax_[a-f0-9]{16,64}$/;
+function cleanElements(list, cap = 64) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const e of list) {
+    if (out.length >= cap) break;
+    if (!e || !ELEMENT_TOKEN_RE.test(String(e.token || ''))) continue;
+    const x = Number(e.x), y = Number(e.y), w = Number(e.w), h = Number(e.h);
+    if (![x, y, w, h].every(Number.isFinite)) continue;
+    if (x < 0 || x > 1 || y < 0 || y > 1 || w <= 0 || h <= 0 || w > 1 || h > 1) continue;
+    const name = cleanDisplay(e.name, 80);
+    if (secretLikeName(name)) continue;
+    out.push({ token: e.token, role: cleanDisplay(e.role, 24), name, x, y, w, h });
+  }
+  return out;
+}
+/* Tree is always rebuilt from cleaned elements + cleaned front info.
+   Lua's own tree string is never passed through verbatim: front
+   app/window and names are screen data and get the same filtering
+   here as everywhere else, whatever an older Lua module sent. */
+function buildTree(elements, front, axNote) {
+  const f = cleanFront(front) || { app: '', window: '' };
+  const lines = [`Front app: ${f.app} — ${f.window}`];
+  if (axNote) lines.push(`(AX tree unavailable: ${cleanDisplay(axNote, 160)})`);
+  for (const e of elements.slice(0, 48))
+    lines.push(`[${e.token}] ${e.role} «${e.name}» (${(e.x + e.w / 2).toFixed(3)},${(e.y + e.h / 2).toFixed(3)})`);
+  return lines.join('\n');
+}
+/* Token-invariant snapshot hash: image + canonical element lines
+   (role/name/rounded centre, sorted, NO tokens). Tokens are re-minted
+   every snapshot, so hashing the tree text made every capture look
+   changed and killed the unchanged-screen guard. */
+function snapshotHash(base64, elements) {
+  const lines = (elements || []).map(e =>
+    `${e.role}|${e.name}|${Math.round((e.x + e.w / 2) * 1000) / 1000},` +
+    `${Math.round((e.y + e.h / 2) * 1000) / 1000}`).sort();
+  return crypto.createHash('sha1').update(String(base64 || ''))
+    .update(lines.join('\n')).digest('hex');
+}
+function honest(r) {
+  if (!r || typeof r !== 'object')
+    return { ok: false, error: 'bridge_bad_reply', detail: 'رد مش مفهوم من Hammerspoon.', pane: null };
+  const out = { ...r, ok: !!r.ok,
+    error: r.ok ? (r.error || null) : (r.error || 'bridge_error'),
+    detail: r.detail || null, pane: r.pane || null };
+  if (r.front) out.front = cleanFront(r.front);
+  return out;
+}
+/* Actions that change the screen: a transport timeout on one of these
+   means it may already have executed and only the reply was lost. */
+const MUTATING_ACTIONS = new Set(['click', 'ax_press', 'type', 'key', 'drag', 'scroll']);
 
 function createHammerspoonBridge(deps) {
   deps = deps || {};
@@ -332,6 +825,10 @@ function createHammerspoonBridge(deps) {
          move failed with that generic line, hiding the real cause. */
       const cause = (e && e.cause && (e.cause.code || e.cause.message)) ||
         (e && e.name === 'AbortError' ? 'timeout' : (e && e.message) || String(e));
+      if (cause === 'timeout' && MUTATING_ACTIONS.has(action))
+        return { ok: false, error: 'outcome_unknown', outcome_unknown: true,
+          verified: false, action, pane: null,
+          detail: `طلب ${action} عدّى الوقت من غير رد، فممكن تكون اتنفذت فعلًا. بص على الشاشة قبل أي محاولة تانية؛ ما عيدتهاش.` };
       return { ok: false, error: 'bridge_transport', action,
         detail: `طلب ${action} ما وصلش Hammerspoon (${cause})` +
           (cause === 'timeout' ? ` بعد ${(timeoutMs || 15000) / 1000} ثانية` : '') +
@@ -412,9 +909,22 @@ function createHammerspoonBridge(deps) {
       if (!r.ok || !r.base64)
         return { ok: false, error: r.error || 'screenshot_failed',
           detail: r.detail || 'Hammerspoon مش قادر يصور الشاشة: فعّل له Screen Recording من «تجهيز التحكم».' };
-      const hash = crypto.createHash('sha1').update(r.base64.slice(0, 4096)).digest('hex');
+      const elements = cleanElements(r.elements);
+      const front = cleanFront(r.front);
+      const tree = buildTree(elements, front,
+        r.axError ? (r.axDetail || r.axError) : null);
+      const hash = snapshotHash(r.base64, elements);
       return { ok: true, base64: r.base64, mime: r.mime || 'image/png', hash,
-               tree: r.front ? `Front app: ${r.front.app} — ${r.front.window}` : '' };
+               tree, elements, axError: r.axError || null,
+               axDetail: r.axDetail || null, front };
+    },
+    async axSnapshot() {
+      const r = await call('ax_snapshot', {}, 10000);
+      if (!r.ok) return honest(r);
+      const elements = cleanElements(r.elements);
+      const front = cleanFront(r.front);
+      return { ok: true, error: null, detail: null, pane: null,
+               elements, tree: buildTree(elements, front), front };
     },
     async move(x, y) {
       const p = toPx(x, y);
@@ -436,24 +946,51 @@ function createHammerspoonBridge(deps) {
       return r;
     },
     async click(x, y, opts) {
+      const token = opts && opts.elementToken;
+      if (token != null) {
+        /* Semantic press: coordinates are ignored entirely, and a
+           malformed token is refused before anything is sent — it
+           must never degrade into a coordinate click (least of all
+           the old silent (0,0)). */
+        if (typeof token !== 'string' || !ELEMENT_TOKEN_RE.test(token))
+          return { ok: false, error: 'ax_token_invalid', pane: null,
+            detail: 'التوكن شكله غلط، فما بعتش أي دوسة.' };
+        return honest(await call('ax_press', { token }));
+      }
       const p = toPx(x, y);
-      return call('click', { ...p, button: (opts && opts.button) || 'left',
-                             count: (opts && opts.count) || 1 });
+      return honest(await call('click', { ...p, button: (opts && opts.button) || 'left',
+                             count: (opts && opts.count) || 1 }));
     },
     async drag(x, y, x2, y2) {
       const a = toPx(x, y), b = toPx(x2, y2);
-      return call('drag', { x: a.x, y: a.y, x2: b.x, y2: b.y });
+      return honest(await call('drag', { x: a.x, y: a.y, x2: b.x, y2: b.y }));
     },
-    async scroll(direction, amount) { return call('scroll', { direction, amount }); },
-    async type(text) { return call('type', { text: String(text || '') }); },
+    async scroll(direction, amount) { return honest(await call('scroll', { direction, amount })); },
+    async type(text) { return honest(await call('type', { text: String(text || '') })); },
+    async stopInput() { return honest(await call('stop_input', {}, 3000)); },
+    /* Fresh front app without a screenshot: capturing would
+       invalidate every AX token, so approval binding checks this. */
+    async front() {
+      const r = honest(await call('cursor', {}, 5000));
+      return { ...r, front: cleanFront(r.front) };
+    },
     async key(combo) {
-      const parts = String(combo || '').toLowerCase().split('+').map(s => s.trim()).filter(Boolean);
-      const key = KEYS[parts[parts.length - 1]] || parts[parts.length - 1];
-      const mods = parts.slice(0, -1).map(p => MODS[p]).filter(Boolean);
-      if (!key) return { ok: false, error: 'unsupported_key', combo };
-      return call('key', { mods, key });
+      /* Allowlist (safety-policy): unknown combos are refused before
+         anything is sent. Destructive combos pass through here only
+         because the agent/mac layer confirms them with Mohamed
+         first — this bridge has no confirm channel and is never
+         called directly by the model. */
+      const classified = classifyKey(combo);
+      if (classified.kind === 'unknown')
+        return { ok: false, error: 'unsupported_key', combo,
+                 detail: `المفتاح ${combo} مش في القايمة المسموحة، فما بعتش أي ضغطة.`,
+                 pane: null };
+      const key = KEYS[classified.key] || classified.key;
+      const mods = classified.mods.map(m => MODS[m]).filter(Boolean);
+      return honest(await call('key', { mods, key }));
     },
   };
 }
 
-module.exports = { createHammerspoonBridge, luaModule, PORT, MARKER };
+module.exports = { createHammerspoonBridge, luaModule, PORT, MARKER,
+                   ELEMENT_TOKEN_RE, buildTree, cleanElements, snapshotHash };

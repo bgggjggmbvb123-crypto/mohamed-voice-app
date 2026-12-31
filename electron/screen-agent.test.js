@@ -24,7 +24,7 @@ function make(decisions, over = {}) {
   return { agent, calls };
 }
 
-test('loop: click with ring first, type, key, verified done', async () => {
+test('loop: click with ring first, type, key, model-claimed done', async () => {
   const { agent, calls } = make([
     { action: 'click', x: 500, y: 250, label: 'خانة البحث' },
     { action: 'type', text: 'يا هلا' },
@@ -32,7 +32,8 @@ test('loop: click with ring first, type, key, verified done', async () => {
     { action: 'done', summary: 'كتبت وبعت البحث' },
   ]);
   const r = await agent.run('ابحثي عن يا هلا', 'key');
-  assert.equal(r.ok, true); assert.equal(r.done, true); assert.equal(r.verified, true);
+  assert.equal(r.ok, true); assert.equal(r.done, true);
+  assert.equal(r.verified, false); assert.equal(r.model_claimed, true);
   const ring = calls.findIndex(c => c[0] === 'ring');
   const click = calls.findIndex(c => c[0] === 'click');
   assert.ok(ring >= 0 && ring < click, 'ring lands before click');

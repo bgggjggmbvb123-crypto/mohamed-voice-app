@@ -22,4 +22,5 @@ contextBridge.exposeInMainWorld('nativeDevice', {
   permissions: () => ipcRenderer.invoke('device:permissions'),
   openPermission: (which) => ipcRenderer.invoke('device:openPermission', { which }),
   onWake: (cb) => ipcRenderer.on('device:wake', () => { try{cb();}catch(e){} }),
+  onControlStopped: (cb) => ipcRenderer.on('device:controlStopped', () => { try{cb();}catch(e){} }),
 });

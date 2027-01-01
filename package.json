@@ -1,6 +1,6 @@
 {
   "name": "mohamed-voice-assistant",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "description": "مساعد محمد الصوتي — Pipecat brain + real Opensky bridge (deterministic وقفي stop, start-race fix) on Hammerspoon's stable signed identity (v2.7.0)",
   "main": "electron/main.js",
   "scripts": {

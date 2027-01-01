@@ -334,20 +334,19 @@ test('lua: screenshot carries tree + elements, size cap kept', () => {
 });
 
 /* ---- main/preload wiring (static) ---- */
-test('main visionDecide forwards abort signal to fetch; preload exposes onControlStopped', () => {
+test('main wires Opensky bridge (no visionDecide); preload exposes onControlStopped', () => {
   const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
-  const vd = main.slice(main.indexOf('async function visionDecide'),
-                        main.indexOf('async function visionDecide') + 1600);
-  assert.match(vd, /signal/);
+  assert.match(main, /createOpenskyBridge/);
+  assert.doesNotMatch(main, /visionDecide|createScreenAgent/);
   assert.match(main, /device:controlStopped/);
   const preload = fs.readFileSync(path.join(__dirname, 'preload.js'), 'utf8');
   assert.match(preload, /onControlStopped/);
   assert.match(preload, /device:controlStopped/);
 });
 
-test('version 2.6.0, honest description, third-party attribution present', () => {
+test('version 2.7.0, honest description, third-party attribution present', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.6.0');
+  assert.equal(pkg.version, '2.7.0');
   assert.match(pkg.description, /Opensky/);
   assert.match(pkg.description, /Hammerspoon/);
   const notices = fs.readFileSync(

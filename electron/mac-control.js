@@ -1,9 +1,11 @@
 'use strict';
 /* Skydive-style hands on Mohamed's Mac — direct layer.
    Fast native actions she chooses herself (model is the brain; this
-   module only executes + verifies). Visual in-app work goes to HER
-   OWN screen agent (screen-agent.js — no Freefall, Mohamed rejected
-   it as slow). Safety: destructive/send/pay/password
+   module only executes + verifies). Visual in-app work goes to the
+   real Opensky (Mohamed's fork) through opensky-bridge.js — she is
+   the voice/brain, Opensky sees/clicks/types; one brain only, no
+   page intercept and no home-grown screen agent in this path.
+   Safety: destructive/send/pay/password
    actions need explicit confirmation via the injected confirm()
    dialog; passwords are never typed. Every action is audit-logged.
    All OS calls go through injected deps so unit tests run anywhere. */
@@ -19,7 +21,7 @@ function createMacControl(deps) {
     osa,            // (script)=>Promise<{ok,out,error}>
     shell,          // {openExternal, openPath}
     clipboard,      // {readText, writeText}
-    screenAgent,    // {run(instruction, apiKey), stop, isRunning}
+    openskyBridge,  // {runTask(instruction), stop(), isRunning(), health()}
     confirm,        // (message)=>Promise<boolean>
     overlay,        // {show(label), hide(), highlight(x,y,label)}
     auditPath,      // file path or null
@@ -28,9 +30,6 @@ function createMacControl(deps) {
     musicControl,   // existing music control from main
     screenSize,     // ()=>{width,height}
     input,          // native CGEvent input (native-input.js) — verified
-    permissions,    // ()=>({accessibility, screenRecording, microphone})
-    cuaPermissions, // async ()=>driver check_permissions (TCC identity truth)
-    openPermission, // (which)=>void opens exact Settings pane
   } = deps;
 
   const esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').slice(0, 2000);
@@ -226,60 +225,32 @@ function createMacControl(deps) {
       const r = await osa(script);
       return { ok: r.ok, combo, error: r.ok ? undefined : 'محتاجة إذن Accessibility من الإعدادات' };
     },
-    /* Visual screen agent: HER OWN eyes+hands (screen-agent.js).
-       Screenshot -> vision model -> ring -> click/type -> verify.
-       No Freefall. She stays the voice; he can steer/stop anytime. */
+    /* Visual work: the real Opensky via the localhost bridge.
+       Opensky owns its own eyes, permissions and review questions —
+       the bridge never approves a step for Mohamed; a notice/paused
+       result comes back as needs_approval for him to decide in
+       Opensky's bar. No API key passes through here: Mohamed enters
+       his key inside Opensky itself. */
     async control_screen(a) {
       const instruction = String(a.text || '').trim().slice(0, 2000);
       if (!instruction) return { ok: false, error: 'empty_instruction' };
-      if (!screenAgent) return { ok: false, error: 'screen_agent_unavailable' };
-      if (!a.api_key) return { ok: false, error: 'no_api_key',
-        detail: 'محتاجة مفتاح Gemini في إعدادات التطبيق عشان تشوف الشاشة.' };
-      /* Already controlling? Refuse BEFORE preflight: preflight
-         takes a real screenshot, which invalidates the running
-         task's AX tokens and wastes seconds to say no. The
-         controlling flag is claimed here too, so a second call
-         arriving during preflight is refused instead of racing. */
-      if (controlling || (screenAgent.isRunning && screenAgent.isRunning()))
+      if (!openskyBridge) return { ok: false,
+        error: 'opensky_bridge_unavailable',
+        detail: 'جسر Opensky مش مربوط في التطبيق، فالتحكم البصري واقف.' };
+      /* Claim the flag before any await so a second call is refused
+         instead of racing the first into the bridge. */
+      if (controlling || (openskyBridge.isRunning && openskyBridge.isRunning()))
         return { ok: false, error: 'already_controlling',
                  detail: 'هي بتتحكم في الشاشة دلوقتي. قول «وقفي» الأول أو استنى تخلص.' };
       const generation = ++controlGeneration;
       stopped = false; controlling = true;
       try {
-      if (cuaPermissions) {
-        /* Preflight gate: bridge + Accessibility + real screenshot.
-           Any missing leg stops here with its exact Arabic reason and
-           the exact Settings pane opens. Agent never starts half-blind. */
-        const cp = await cuaPermissions().catch(() => null);
-        if (!cp || !cp.ok) {
-          if (cp && cp.pane && openPermission) openPermission(cp.pane);
-          return { ok: false, error: 'preflight_failed',
-            missing: cp && cp.missing, pane: cp && cp.pane,
-            detail: (cp && cp.detail) ||
-              'Hammerspoon مش واصل. دوس «تجهيز التحكم» وبعدين «اختبار التحكم».' };
-        }
-      } else if (permissions) {
-        const st = permissions();
-        if (st && st.accessibility === false) {
-          if (openPermission) openPermission('accessibility');
-          return { ok: false, error: 'permission_missing_accessibility',
-            detail: 'إذن Accessibility مش واصل لـ Hammerspoon. دوس «تجهيز التحكم» من التراي.' };
-        }
-        if (st && st.screenRecording && st.screenRecording !== 'granted') {
-          if (openPermission) openPermission('screen');
-          return { ok: false, error: 'permission_missing_screen',
-            detail: 'إذن Screen Recording مش واصل لـ Hammerspoon، فهي مش شايفة الشاشة. دوس «تجهيز التحكم» من التراي.' };
-        }
-      }
-      if (generation !== controlGeneration || stopped)
-        return { ok: false, stopped: true, error: 'stopped_by_mohamed',
-                 detail: 'وقفنا قبل ما تبدأ. بص على الشاشة.' };
-      const result = await screenAgent.run(instruction, a.api_key);
-      if (generation !== controlGeneration || stopped ||
-          (result && result.stopped))
-        return { ok: false, stopped: true, error: 'stopped_by_mohamed',
-                 detail: 'وقفنا قبل أي خطوة جديدة. دوسة أو كتابة بدأت خلاص ممكن تكون كملت، بص على الشاشة.' };
-      return result;
+        const result = await openskyBridge.runTask(instruction);
+        if (generation !== controlGeneration || stopped ||
+            (result && result.stopped))
+          return { ok: false, stopped: true, error: 'stopped_by_mohamed',
+                   detail: 'وقفنا قبل أي خطوة جديدة. دوسة أو كتابة بدأت خلاص ممكن تكون كملت، بص على الشاشة.' };
+        return result;
       } finally {
         /* Only the current generation owns the flag: a stale run
            finishing after a stop + new run must not clear it. */
@@ -287,14 +258,25 @@ function createMacControl(deps) {
       }
     },
     async stop_control() {
+      const r = openskyBridge ? await openskyBridge.stop()
+        : { ok: false, stopped: false, error: 'opensky_bridge_unavailable',
+            detail: 'ما قدرتش أأكد الوقف، بص على الشاشة واقفل Opensky لو لسه بيتحرك.' };
+      /* H1c: an unconfirmed stop is NOT ok. Keep controlling (and
+         the generation) so no new run starts over a task that may
+         still be moving, and its real outcome is not masked. */
+      if (!r || r.ok !== true) {
+        return { ok: false, stopped: false, stop_requested: true,
+                 error: (r && r.error) || 'stop_unconfirmed', bridge: r,
+                 detail: (r && r.detail) ||
+                   'ما قدرتش أأكد الوقف، بص على الشاشة واقفل Opensky لو لسه بيتحرك.' };
+      }
       stopped = true;
       controlGeneration++; // invalidate the in-flight run's claim
-      const r = screenAgent ? screenAgent.stop() : { ok: true };
       controlling = false;
       if (overlay) overlay.hide();
       return { ok: true, stopped: true, stop_requested: true,
-               in_flight_may_complete: true, agent: r,
-               detail: 'طلبنا الوقف: خطوات جديدة مش هتبدأ، بس دوسة أو كتابة بدأت خلاص ممكن تكمل. بص على الشاشة.' };
+               in_flight_may_complete: true, bridge: r,
+               detail: 'طلبنا الوقف من Opensky واتأكدنا إنه وصل: خطوات جديدة مش هتبدأ، بس دوسة أو كتابة بدأت خلاص ممكن تكمل. بص على الشاشة.' };
     },
   };
 

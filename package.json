@@ -1,7 +1,7 @@
 {
   "name": "mohamed-voice-assistant",
-  "version": "2.6.0",
-  "description": "مساعد محمد الصوتي — Pipecat brain + Opensky-style semantic touch (AX element tokens, verify before/after, cursor borrow) reimplemented on Hammerspoon's stable signed identity (v2.6.0)",
+  "version": "2.7.0",
+  "description": "مساعد محمد الصوتي — Pipecat brain + real Opensky bridge (deterministic وقفي stop, start-race fix) on Hammerspoon's stable signed identity (v2.7.0)",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
@@ -9,7 +9,7 @@
     "android:add": "cap add android && node scripts/patch-android.js",
     "android:apk": "cd android && ./gradlew assembleDebug",
     "mac:build": "electron-builder --mac dmg zip",
-    "test": "node --test electron/mac-control.test.js electron/screen-agent.test.js electron/hammerspoon.test.js electron/touch-layer.test.js electron/review-fixes.test.js"
+    "test": "node --test electron/mac-control.test.js electron/opensky-bridge.test.js electron/screen-agent.test.js electron/hammerspoon.test.js electron/touch-layer.test.js electron/review-fixes.test.js"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",

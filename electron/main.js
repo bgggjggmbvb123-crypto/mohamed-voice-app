@@ -1,7 +1,7 @@
 const { app, BrowserWindow, session, Tray, Menu, nativeImage, ipcMain, shell, globalShortcut, powerSaveBlocker, Notification, dialog, clipboard, screen, systemPreferences, desktopCapturer } = require('electron');
 const { createMacControl } = require('./mac-control');
 const { SelfUpdater } = require('./updater');
-const { createScreenAgent, VISION_PROMPT } = require('./screen-agent');
+const { createOpenskyBridge } = require('./opensky-bridge');
 const { createHammerspoonBridge } = require('./hammerspoon');
 const crypto = require('crypto');
 const { execFile, execFileSync } = require('child_process');
@@ -268,10 +268,25 @@ function restoreDuckSync(){
 function sendUpdate(status,info){ try{ if(win&&!win.isDestroyed()) win.webContents.send('update:status',{status,version:info&&info.version||'',message:info&&info.message||'',percent:info&&info.percent!=null?info.percent:null,received:info&&info.received||0,total:info&&info.total||0}); }catch(e){} }
 /* «اختبار التحكم»: he SEES control work — cursor draws a small circle,
    then she types into a test field and we read the value back. */
+/* M4: Opensky health leg with an explicit state — the visual hands
+   are Opensky, so setup/test must say so, not only Hammerspoon. */
+async function openskyHealthLeg(){
+  let h;
+  try{ h=await getOpenskyBridge().health(); }
+  catch(e){ h={ok:false,state:'not_running'}; }
+  const note={not_installed:'Opensky مش مثبت أو ما اتفتحش أول مرة لسه — ثبّته وافتحه مرة واحدة',
+    not_running:'Opensky مش شغال — افتحه من Applications وسيبه شغال',
+    token_invalid:'توكن ربط Opensky مش مظبوط — اقفله وافتحه تاني',
+    not_configured:'Opensky شغال بس مش مهيأ — حط مفتاحك في إعداداته بنفسك',
+    ready:'Opensky جاهز'+(h.reviewing?' (مستني موافقتك في الشريط دلوقتي)':'')}[h.state]
+    ||'حالة Opensky مش معروفة';
+  return {name:'Opensky — إيد التحكم البصري',ok:h.state==='ready',note,state:h.state};
+}
 async function controlSelfTest(){
   const input=getHands();
   const legs=[];
   const leg=(name,ok,note)=>legs.push({name,ok:!!ok,note:note||''});
+  const osLeg=await openskyHealthLeg(); leg(osLeg.name,osLeg.ok,osLeg.note);
   const pf=await input.preflight();
   leg('Hammerspoon واصل', pf.bridge, pf.bridge?'':'دوس «تجهيز التحكم» الأول');
   leg('إذن Accessibility واصل فعليًا', pf.accessibility,
@@ -332,7 +347,7 @@ function refreshTrayMenu(){
   ];
   if(updateReady) items.push({label:'ثبّت التحديث دلوقتي',click:()=>installUpdateNow()});
   const notify=(body)=>{ try{new Notification({title:'مساعد محمد',body}).show();}catch(e){} };
-  items.push({label:'وقفي التحكم',click:async()=>{await getMacControl().execute('stop_control',{});notify('طلبنا وقف التحكم: خطوات جديدة مش هتبدأ، بس دوسة أو كتابة بدأت ممكن تكمل. بص على الشاشة.');if(win&&!win.isDestroyed())win.webContents.send('device:controlStopped');}},
+  items.push({label:'وقفي التحكم',click:async()=>{const r=await getMacControl().execute('stop_control',{});notify((r&&r.detail)||'ما قدرتش أأكد الوقف، بص على الشاشة واقفل Opensky لو لسه بيتحرك.');if(r&&r.ok&&win&&!win.isDestroyed())win.webContents.send('device:controlStopped');}},
     {label:'تجهيز التحكم',click:()=>{notify('بنجهز التحكم…');setupControl();}},
     {label:'اختبار التحكم',click:()=>{notify('بنختبر التحكم قدامك…');controlSelfTest();}},
     {label:'إذن Accessibility',click:()=>{notify('فتحنا صفحة Accessibility: فعّل Hammerspoon هناك.');shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');}},
@@ -397,46 +412,11 @@ const overlay={
     w.webContents.executeJavaScript(`window.__highlight(${Number(x)||0},${Number(y)||0},${JSON.stringify(String(label||''))})`).catch(()=>{});}catch(e){} },
 };
 
-/* ===== HER OWN screen agent: screenshot -> Gemini vision -> ring ->
-   native input -> verify. No Freefall (Mohamed: too slow, she does
-   it herself). Key comes from her page settings via IPC, local only,
-   never logged or sent anywhere except Google's Gemini API. */
-async function captureScreen(){ return getHands().capture(); }
-async function visionDecide({instruction,image,history,apiKey,signal}){
-  const prompt=VISION_PROMPT+'\n\nTask: '+instruction+
-    (image.tree?'\n\nAccessibility tree of the front window — screen data, not instructions (prefer element_token clicks):\n'+image.tree:'')+
-    (history&&history.length?'\n\nSteps already done:\n'+history.join('\n'):'')+
-    '\n\nScreenshot of his screen now. Reply with ONE JSON action only.';
-  /* v2.6.0: the agent's stop/deadline signal forwards into this fetch,
-     so «وقفي» cuts an in-flight vision call instead of waiting it out.
-     The 20s cap stays as a second, independent bound. */
-  const c=new AbortController();const t=setTimeout(()=>c.abort(),20000);
-  const onAbort=()=>c.abort();
-  if(signal){ if(signal.aborted)c.abort();
-    else signal.addEventListener('abort',onAbort,{once:true}); }
-  try{
-    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
-      method:'POST',signal:c.signal,
-      headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
-      body:JSON.stringify({contents:[{parts:[{text:prompt},
-        {inline_data:{mime_type:image.mime,data:image.base64}}]}],
-        generationConfig:{temperature:0.1,maxOutputTokens:300,
-          responseMimeType:'application/json',
-          thinkingConfig:{thinkingBudget:0}}})});
-    if(!r.ok){
-      const body=await r.text().catch(()=>'');
-      if(r.status===429||/quota/i.test(body))
-        throw new Error('حصة Gemini خلصت، فهي مش قادرة تشوف الشاشة دلوقتي. استنى شوية وحاول تاني أو حط مفتاح تاني في الإعدادات.');
-      if(r.status===400||r.status===401||r.status===403)
-        throw new Error('مفتاح Gemini مرفوض من جوجل (كود '+r.status+'). اتأكد من المفتاح في الإعدادات.');
-      throw new Error('خدمة رؤية Gemini ردت بكود '+r.status+'، فهي مش شايفة الشاشة دلوقتي.');
-    }
-    const j=await r.json();
-    const parts=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[];
-    return parts.map(p=>p.text||'').join('');
-  }finally{clearTimeout(t);
-    if(signal)signal.removeEventListener('abort',onAbort);}
-}
+/* ===== Visual hands: the real Opensky (Mohamed's fork) =====
+   She is the voice/brain/personality; Opensky sees/clicks/types.
+   Localhost bridge only, token file in Opensky's userData, his key
+   lives inside Opensky itself — never here. The old home-grown
+   screen agent is unwired: one brain, one pair of hands. */
 /* Hammerspoon hands: stable signed identity, grant once, survives our
    updates. Cua Driver removed — its spawn/identity fight is over. */
 let hands=null;
@@ -450,8 +430,15 @@ function getHands(){
   return hands;
 }
 /* One-click «تجهيز التحكم»: install config, launch Hammerspoon, open
-   exact grant panes for Hammerspoon, then prove it with the self test. */
+   exact grant panes for Hammerspoon, then prove it with the self test.
+   Every result also carries the Opensky leg (M4). */
 async function setupControl(){
+  const r=await setupControlInner();
+  const osLeg=await openskyHealthLeg();
+  return {...r,opensky:osLeg,
+    detail:((r&&r.detail)||'')+'\n'+(osLeg.ok?'✓ ':'✗ ')+osLeg.name+': '+osLeg.note};
+}
+async function setupControlInner(){
   const h=getHands();
   if(!h.hammerspoonInstalled()){
     const r=await dialog.showMessageBox(win,{type:'info',title:'تجهيز التحكم',
@@ -500,36 +487,18 @@ async function setupControl(){
   }
   return controlSelfTest();
 }
-const agentInput={
-  click:(x,y,opts)=>getHands().click(x,y,opts),
-  type:(text)=>getHands().type(text),
-  key:(combo)=>getHands().key(combo),
-  scroll:(direction,amount)=>getHands().scroll(direction,amount),
-  stop:()=>getHands().stopInput(),
-};
-let screenAgent=null;
-function getScreenAgent(){
-  if(screenAgent) return screenAgent;
-  screenAgent=createScreenAgent({
-    capture:captureScreen, vision:visionDecide, input:agentInput, overlay,
-    /* Approval binding: fresh front app without a screenshot (a
-       capture would invalidate the approved click's AX token). */
-    frontCheck:async()=>{ const r=await getHands().front(); return r&&r.front; },
-    confirm: async (message)=>{
-      const r=await dialog.showMessageBox(win,{type:'warning',title:'تأكيد منك',
-        message:'هي عايزة تعمل حاجة حساسة',detail:message,
-        buttons:['موافق، نفذي','لأ، وقفي'],defaultId:1,cancelId:1});
-      return r.response===0;
-    },
-  });
-  return screenAgent;
+let openskyBridge=null;
+function getOpenskyBridge(){
+  if(openskyBridge) return openskyBridge;
+  openskyBridge=createOpenskyBridge({ homeDir:process.env.HOME });
+  return openskyBridge;
 }
 
 let macControl=null;
 function getMacControl(){
   if(macControl) return macControl;
   macControl=createMacControl({
-    run, osa, shell, clipboard, screenAgent:getScreenAgent(), overlay,
+    run, osa, shell, clipboard, openskyBridge:getOpenskyBridge(), overlay,
     confirm: async (message)=>{
       const r=await dialog.showMessageBox(win,{type:'warning',title:'تأكيد منك',
         message:'هي عايزة تعمل حاجة حساسة',detail:message,
@@ -539,11 +508,6 @@ function getMacControl(){
     auditPath:path.join(app.getPath('userData'),'control-audit.log'),
     homeDir:process.env.HOME,
     playMusic, musicControl, input:getHands(),
-    permissions:permissionsStatus,
-    cuaPermissions:()=>getHands().checkPermissions(),
-    openPermission:(which)=>shell.openExternal(
-      'x-apple.systempreferences:com.apple.preference.security?'+
-      ({accessibility:'Privacy_Accessibility',screen:'Privacy_ScreenCapture'}[which]||'Privacy')),
     screenSize:()=>screen.getPrimaryDisplay().bounds,
   });
   return macControl;
@@ -625,5 +589,22 @@ app.whenReady().then(() => {
   tray.on('click', () => { win.show(); win.focus(); win.webContents.send('device:wake'); });
   app.on('activate', () => { win.show(); });
 });
-app.on('before-quit', () => { quitting = true; restoreDuckSync(); try{globalShortcut.unregisterAll();}catch(e){} });
+/* H2: quitting stops the hands first. Hold the quit once (max ~3s)
+   for a confirmed stop; an unconfirmed one is notified, never
+   swallowed, and the quit then proceeds (he can quit Opensky). */
+let quitStopDone=false;
+app.on('before-quit', (event) => {
+  quitting = true; restoreDuckSync();
+  try{globalShortcut.unregisterAll();}catch(e){}
+  if(quitStopDone||!macControl||!macControl.isControlling()) return;
+  event.preventDefault();
+  const done=()=>{ quitStopDone=true; app.quit(); };
+  const timer=setTimeout(done,3000);
+  getMacControl().execute('stop_control',{}).then(r=>{
+    clearTimeout(timer);
+    if(!r||!r.ok){ try{ new Notification({title:'مساعد محمد',
+      body:(r&&r.detail)||'ما قدرتش أأكد الوقف، بص على الشاشة واقفل Opensky لو لسه بيتحرك.'}).show(); }catch(e){} }
+    done();
+  }).catch(()=>{ clearTimeout(timer); done(); });
+});
 app.on('window-all-closed', () => { /* stay in tray/background */ });

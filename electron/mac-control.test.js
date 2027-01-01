@@ -14,10 +14,10 @@ function make(over = {}) {
       return { ok: true, out: script.includes('output volume') ? '40' : '' }; },
     shell: { openExternal: async u => calls.push(['ext', u]), openPath: async () => '' },
     clipboard: { _t: '', readText() { return this._t; }, writeText(t) { this._t = t; } },
-    screenAgent: {
-      run: async (t, key) => { calls.push(['agent_run', t, !!key]);
-        return { ok: true, done: true, verified: true, summary: 'done' }; },
-      stop: () => { calls.push(['agent_stop']); return { ok: true }; },
+    openskyBridge: {
+      runTask: async (t) => { calls.push(['bridge_task', t]);
+        return { ok: true, done: true, status: 'done', summary: 'done' }; },
+      stop: async () => { calls.push(['bridge_stop']); return { ok: true, stopped: true }; },
       isRunning: () => false,
     },
     confirm: async () => over.confirm !== false,
@@ -51,31 +51,33 @@ test('write_note exact Arabic text into real Notes', async () => {
 test('password typing refused; sensitive screen task needs confirm', async () => {
   const { mc } = make();
   assert.equal((await mc.execute('type_text', { text: 'password is 1234' })).error, 'password_refused');
-  const no = make({ deps: { screenAgent: {
-    run: async () => ({ ok: false, error: 'not_confirmed' }),
-    stop: () => ({ ok: true }), isRunning: () => false } } });
+  const no = make({ deps: { openskyBridge: {
+    runTask: async () => ({ ok: false, status: 'notice',
+      needs_approval: true, summary: 'approve?' }),
+    stop: async () => ({ ok: true }), isRunning: () => false } } });
   const r = await no.mc.execute('control_screen',
-    { text: 'send the email and delete the file', api_key: 'k' });
-  assert.equal(r.error, 'not_confirmed');
+    { text: 'send the email and delete the file' });
+  assert.equal(r.needs_approval, true,
+    'bridge surfaces Opensky review, never approves it');
 });
 
-test('control_screen runs HER OWN agent (no Freefall), stop works, key never audited', async () => {
+test('control_screen goes to Opensky bridge, stop reaches bridge, no key anywhere', async () => {
   const { mc, calls, deps } = make();
   const r = await mc.execute('control_screen',
-    { text: 'Open Calendar and create event tomorrow 10am. Success: event visible.', api_key: 'SECRETKEY' });
+    { text: 'Open Calendar and create event tomorrow 10am. Success: event visible.' });
   assert.equal(r.ok, true); assert.equal(r.done, true);
-  assert.ok(calls.some(c => c[0] === 'agent_run' && c[2] === true));
-  assert.ok(!fs.readFileSync(deps.auditPath, 'utf8').includes('SECRETKEY'));
+  assert.ok(calls.some(c => c[0] === 'bridge_task'));
+  assert.ok(!fs.readFileSync(deps.auditPath, 'utf8').includes('api_key'));
   const s = await mc.execute('stop_control', {});
   assert.equal(s.stopped, true);
-  assert.ok(calls.some(c => c[0] === 'agent_stop'));
+  assert.ok(calls.some(c => c[0] === 'bridge_stop'));
 });
 
-test('no api key is honest, agent never runs', async () => {
-  const { mc, calls } = make();
+test('no bridge wired is honest, nothing runs', async () => {
+  const { mc } = make({ deps: { openskyBridge: null } });
   const r = await mc.execute('control_screen', { text: 'click the button' });
-  assert.equal(r.error, 'no_api_key');
-  assert.equal(calls.filter(c => c[0] === 'agent_run').length, 0);
+  assert.equal(r.error, 'opensky_bridge_unavailable');
+  assert.match(r.detail, /Opensky/);
 });
 
 test('volume verified by read-back; click_point normalized; key combo', async () => {
@@ -93,20 +95,42 @@ test('unknown action + bad url rejected', async () => {
   assert.equal((await mc.execute('open_url', { text: 'file:///etc/passwd' })).error, 'bad_url');
 });
 
-test('control preflight: missing Accessibility opens exact pane, agent never runs', async () => {
-  const opened = [];
-  const { mc, calls } = make({ deps: {
-    permissions: () => ({ accessibility: false, screenRecording: 'granted' }),
-    openPermission: w => opened.push(w),
-  } });
-  const r = await mc.execute('control_screen', { text: 'افتحي المتصفح ودوسي', api_key: 'k' });
-  assert.equal(r.error, 'permission_missing_accessibility');
-  assert.deepEqual(opened, ['accessibility']);
-  assert.ok(!calls.some(c => c[0] === 'agent_run'));
-  const noScreen = make({ deps: {
-    permissions: () => ({ accessibility: true, screenRecording: 'denied' }),
-    openPermission: w => opened.push(w),
-  } });
-  const r2 = await noScreen.mc.execute('control_screen', { text: 'x', api_key: 'k' });
-  assert.equal(r2.error, 'permission_missing_screen');
+test('control_screen refused while bridge busy; direct actions unaffected', async () => {
+  const { mc, calls } = make({ deps: { openskyBridge: {
+    runTask: async () => ({ ok: true }), stop: async () => ({ ok: true }),
+    isRunning: () => true } } });
+  const r = await mc.execute('control_screen', { text: 'افتحي المتصفح ودوسي' });
+  assert.equal(r.error, 'already_controlling');
+  assert.equal((await mc.execute('open_app', { app: 'Notes' })).ok, true);
+});
+
+/* ---- review fixes 2027-01-01: H1c ---- */
+test('H1c stop_control propagates unconfirmed stop, never ok:true', async () => {
+  let releaseTask;
+  const { mc } = make({ deps: { openskyBridge: {
+    runTask: () => new Promise(r => { releaseTask = () =>
+      r({ ok: true, done: true, status: 'done', summary: 'finished' }); }),
+    stop: async () => ({ ok: false, stopped: false,
+      error: 'stop_unconfirmed',
+      detail: 'ما قدرتش أأكد الوقف، بص على الشاشة واقفل Opensky لو لسه بيتحرك.' }),
+    isRunning: () => false } } });
+  const p = mc.execute('control_screen', { text: 'مهمة طويلة' });
+  await new Promise(r => setTimeout(r, 20));
+  const s = await mc.execute('stop_control', {});
+  assert.equal(s.ok, false);
+  assert.equal(s.stopped, false);
+  assert.match(s.detail, /ما قدرتش أأكد الوقف/);
+  assert.equal(mc.isControlling(), true,
+    'still controlling until a confirmed stop / real end');
+  releaseTask();
+  const r = await p;
+  assert.equal(r.status, 'done', 'real outcome not masked as stopped');
+  assert.equal(mc.isControlling(), false);
+});
+
+test('H1c confirmed stop_control still ok and clears controlling', async () => {
+  const { mc } = make();
+  const s = await mc.execute('stop_control', {});
+  assert.equal(s.ok, true); assert.equal(s.stopped, true);
+  assert.equal(mc.isControlling(), false);
 });

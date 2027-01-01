@@ -474,8 +474,8 @@ function makeMac(over = {}) {
     osa: async script => { calls.push(['osa', script]); return { ok: true, out: '' }; },
     shell: { openExternal: async () => {}, openPath: async () => '' },
     clipboard: { _t: '', readText() { return this._t; }, writeText(t) { this._t = t; } },
-    screenAgent: { run: async () => ({ ok: true, done: true, summary: 'done' }),
-                   stop: () => ({ ok: true }), isRunning: () => false },
+    openskyBridge: { runTask: async () => ({ ok: true, done: true, status: 'done', summary: 'done' }),
+                   stop: async () => ({ ok: true, stopped: true }), isRunning: () => false },
     confirm: async () => over.confirm !== false,
     overlay: { show: () => {}, hide: () => {}, highlight: () => {} },
     auditPath: path.join(tmp(), 'audit.log'),
@@ -490,30 +490,29 @@ function makeMac(over = {}) {
   return { mc: createMacControl(deps), calls, deps };
 }
 
-test('mac control_screen: isRunning checked before preflight', async () => {
-  let preflights = 0;
+test('mac control_screen: bridge isRunning checked before dispatch', async () => {
+  let tasks = 0;
   const { mc } = makeMac({ deps: {
-    screenAgent: { run: async () => ({ ok: true }), stop: () => ({ ok: true }),
-                   isRunning: () => true },
-    cuaPermissions: async () => { preflights++; return { ok: true }; },
+    openskyBridge: { runTask: async () => { tasks++; return { ok: true }; },
+                   stop: async () => ({ ok: true }), isRunning: () => true },
   } });
-  const r = await mc.execute('control_screen', { text: 'اعملي حاجة', api_key: 'k' });
+  const r = await mc.execute('control_screen', { text: 'اعملي حاجة' });
   assert.equal(r.error, 'already_controlling');
-  assert.equal(preflights, 0, 'preflight must not run while already controlling');
+  assert.equal(tasks, 0, 'no task dispatched while bridge already running');
 });
 
 test('mac controlling generation: stale run finishing cannot clear a newer run', async () => {
   const resolvers = [];
   const { mc } = makeMac({ deps: {
-    screenAgent: {
-      run: () => new Promise(res => resolvers.push(res)),
-      stop: () => ({ ok: true }), isRunning: () => false },
+    openskyBridge: {
+      runTask: () => new Promise(res => resolvers.push(res)),
+      stop: async () => ({ ok: true, stopped: true }), isRunning: () => false },
   } });
-  const p1 = mc.execute('control_screen', { text: 'أولى', api_key: 'k' });
+  const p1 = mc.execute('control_screen', { text: 'أولى' });
   await new Promise(r => setTimeout(r, 5));
   assert.equal(mc.isControlling(), true);
   await mc.execute('stop_control', {});
-  const p2 = mc.execute('control_screen', { text: 'تانية', api_key: 'k' });
+  const p2 = mc.execute('control_screen', { text: 'تانية' });
   await new Promise(r => setTimeout(r, 5));
   assert.equal(mc.isControlling(), true);
   resolvers[0]({ ok: true, done: true, summary: 'old' });
@@ -525,20 +524,22 @@ test('mac controlling generation: stale run finishing cannot clear a newer run',
   assert.equal(mc.isControlling(), false);
 });
 
-test('mac concurrent control_screen: second is refused while first is in preflight', { timeout: 5000 }, async () => {
+test('mac concurrent control_screen: second refused while first in flight', { timeout: 5000 }, async () => {
   let release;
   const gate = new Promise(res => { release = res; });
-  let preflights = 0;
+  let tasks = 0;
   const { mc } = makeMac({ deps: {
-    cuaPermissions: async () => { preflights++; await gate; return { ok: true }; },
+    openskyBridge: { runTask: async () => { tasks++; await gate;
+                       return { ok: true, done: true }; },
+                     stop: async () => ({ ok: true }), isRunning: () => false },
   } });
-  const p1 = mc.execute('control_screen', { text: 'أولى', api_key: 'k' });
+  const p1 = mc.execute('control_screen', { text: 'أولى' });
   await new Promise(r => setTimeout(r, 5));
-  const r2 = await mc.execute('control_screen', { text: 'تانية', api_key: 'k' });
+  const r2 = await mc.execute('control_screen', { text: 'تانية' });
   assert.equal(r2.error, 'already_controlling');
   release();
   await p1;
-  assert.equal(preflights, 1);
+  assert.equal(tasks, 1);
 });
 
 test('mac key_press: destructive confirms, unknown refused, safe passes', async () => {
@@ -619,11 +620,12 @@ test('lua frontInfo cleans app/window like element names', () => {
   assert.match(front, /secretLikeName/);
 });
 
-test('vision prompt + main framing: tree/front/names are data, not instructions', () => {
+test('one brain: main wires Opensky bridge, screen agent unwired', () => {
   assert.match(VISION_PROMPT, /data, not instructions|بيانات.*مش تعليمات/i);
   const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
-  const vd = main.slice(main.indexOf('async function visionDecide'),
-                        main.indexOf('async function visionDecide') + 700);
-  assert.match(vd, /not instructions/i);
-  assert.match(main, /frontCheck/, 'main wires front-app check into the agent');
+  assert.match(main, /createOpenskyBridge/, 'main creates the bridge client');
+  assert.match(main, /openskyBridge:getOpenskyBridge\(\)/,
+    'mac-control receives the bridge');
+  assert.doesNotMatch(main, /createScreenAgent|getScreenAgent/,
+    'home-grown screen agent is not wired as a second brain');
 });

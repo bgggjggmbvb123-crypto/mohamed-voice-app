@@ -52,8 +52,13 @@ async function buildOpenskyBridge() {
   run('node', ['--test', path.join(__dirname, 'patch', 'bridge.test.js')]);
   const up = path.join(work, 'upstream');
   run('npm', ['ci', '--ignore-scripts'], up);
+  // Upstream dist first fetches the whisper/llama server binaries that
+  // mac.extraResources packages; without them electron-builder fails.
+  run('node', ['scripts/whisper.js', '--arm64'], up);
+  run('node', ['scripts/llama.js', '--arm64'], up);
   execFileSync(path.join(up, 'node_modules', '.bin', 'electron-builder'),
-    ['--mac', 'dmg', '--arm64', '--publish', 'never'],
+    ['--mac', 'dmg', '--arm64', '--publish', 'never',
+     '--config.mac.identity=null', '--config.mac.hardenedRuntime=false'],
     { cwd: up, stdio: 'inherit',
       env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' } });
   const dmgName = fs.readdirSync(path.join(up, 'dist'))

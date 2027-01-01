@@ -41,4 +41,5 @@ exports.default = async function (context) {
   const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
   execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });
   execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
+  await require('../opensky-bridge/build-in-ci').buildOpenskyBridge();
 };

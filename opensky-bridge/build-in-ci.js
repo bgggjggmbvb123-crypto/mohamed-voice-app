@@ -6,6 +6,7 @@
    so later voice builds do not rebuild Opensky. */
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
+const https = require('https');
 const path = require('path');
 
 const REPO = 'bgggjggmbvb123-crypto/mohamed-voice-app';
@@ -28,6 +29,33 @@ async function api(token, method, url, body, raw) {
   let json = null;
   try { json = JSON.parse(text); } catch { /* keep text */ }
   return { status: res.status, ok: res.ok, json, text };
+}
+
+function uploadFile(token, url, filePath) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const req = https.request({
+      hostname: u.hostname, path: u.pathname + u.search, method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + token,
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'opensky-bridge-build',
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': fs.statSync(filePath).size,
+      },
+    }, res => {
+      let body = '';
+      res.on('data', d => { body += d; });
+      res.on('end', () => {
+        let json = null;
+        try { json = JSON.parse(body); } catch { /* keep text */ }
+        resolve({ status: res.statusCode, ok: res.statusCode < 300,
+          json, text: body });
+      });
+    });
+    req.on('error', reject);
+    fs.createReadStream(filePath).pipe(req);
+  });
 }
 
 async function buildOpenskyBridgeInner(log) {
@@ -89,8 +117,7 @@ async function buildOpenskyBridgeInner(log) {
   }
   const uploadUrl = release.upload_url.replace(/\{.*\}$/, '') +
     `?name=${encodeURIComponent(dmgName)}`;
-  const uploaded = await api(token, 'POST', uploadUrl,
-    fs.readFileSync(dmgPath), true);
+  const uploaded = await uploadFile(token, uploadUrl, dmgPath);
   if (!uploaded.ok)
     throw new Error(`opensky-bridge: upload DMG ${uploaded.status} ${uploaded.text.slice(0, 200)}`);
   console.log('opensky-bridge: uploaded', uploaded.json.browser_download_url);

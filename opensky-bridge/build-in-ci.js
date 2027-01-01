@@ -4,7 +4,7 @@
    the voice app's afterPack hook, where GH_TOKEN is available).
    Guarded: CI only, and skips when the release asset already exists,
    so later voice builds do not rebuild Opensky. */
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -30,7 +30,7 @@ async function api(token, method, url, body, raw) {
   return { status: res.status, ok: res.ok, json, text };
 }
 
-async function buildOpenskyBridge() {
+async function buildOpenskyBridgeInner(log) {
   if (!process.env.CI || !process.env.GH_TOKEN) return;
   const token = process.env.GH_TOKEN;
   const existing = await api(token, 'GET',
@@ -43,8 +43,14 @@ async function buildOpenskyBridge() {
   const work = path.join(root, '.opensky-build');
   fs.rmSync(work, { recursive: true, force: true });
   fs.mkdirSync(work, { recursive: true });
-  const run = (cmd, args, cwd) =>
-    execFileSync(cmd, args, { cwd: cwd || work, stdio: 'inherit' });
+  const run = (cmd, args, cwd, env) => {
+    log.push('$ ' + cmd + ' ' + args.join(' '));
+    const r = spawnSync(cmd, args, { cwd: cwd || work, encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024, env: env || process.env });
+    if (r.stdout) { process.stdout.write(r.stdout); log.push(r.stdout); }
+    if (r.stderr) { process.stderr.write(r.stderr); log.push(r.stderr); }
+    if (r.status !== 0) throw new Error(cmd + ' exited ' + r.status);
+  };
   run('git', ['clone', UPSTREAM, 'upstream']);
   run('git', ['checkout', PIN], path.join(work, 'upstream'));
   run('python3', [path.join(__dirname, 'patch', 'apply_patch.py'),
@@ -56,11 +62,10 @@ async function buildOpenskyBridge() {
   // mac.extraResources packages; without them electron-builder fails.
   run('node', ['scripts/whisper.js', '--arm64'], up);
   run('node', ['scripts/llama.js', '--arm64'], up);
-  execFileSync(path.join(up, 'node_modules', '.bin', 'electron-builder'),
+  run(path.join(up, 'node_modules', '.bin', 'electron-builder'),
     ['--mac', 'dmg', '--arm64', '--publish', 'never',
      '--config.mac.identity=null', '--config.mac.hardenedRuntime=false'],
-    { cwd: up, stdio: 'inherit',
-      env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' } });
+    up, { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' });
   const dmgName = fs.readdirSync(path.join(up, 'dist'))
     .find(f => f.endsWith('.dmg'));
   if (!dmgName) throw new Error('opensky-bridge: no DMG produced');
@@ -89,6 +94,35 @@ async function buildOpenskyBridge() {
   if (!uploaded.ok)
     throw new Error(`opensky-bridge: upload DMG ${uploaded.status} ${uploaded.text.slice(0, 200)}`);
   console.log('opensky-bridge: uploaded', uploaded.json.browser_download_url);
+}
+
+async function buildOpenskyBridge() {
+  const log = [];
+  try {
+    await buildOpenskyBridgeInner(log);
+  } catch (e) {
+    log.push('FAILED: ' + (e && e.stack || e));
+    // Publish the build log as a release asset so the failure is readable
+    // without Actions log access; the DMG skip-check ignores non-DMG assets.
+    try {
+      const token = process.env.GH_TOKEN;
+      if (token) {
+        let rel = await api(token, 'GET',
+          `https://api.github.com/repos/${REPO}/releases/tags/${TAG}`);
+        if (!rel.ok) {
+          rel = await api(token, 'POST',
+            `https://api.github.com/repos/${REPO}/releases`,
+            { tag_name: TAG, name: 'Opensky bridge build log' });
+        }
+        if (rel.ok) {
+          const up = rel.json.upload_url.replace(/\{.*\}$/, '') +
+            '?name=build-log-' + Date.now() + '.txt';
+          await api(token, 'POST', up, Buffer.from(log.join('\n')), true);
+        }
+      }
+    } catch { /* log upload is best-effort */ }
+    throw e;
+  }
 }
 
 module.exports = { buildOpenskyBridge };
